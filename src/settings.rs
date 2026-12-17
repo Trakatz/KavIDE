@@ -103,7 +103,7 @@ fn schema() -> Vec<Def> {
         def("editor.quickSuggestionsDelay", e, Int { min: 0, max: 2000 }, json!(60), "Delay in ms before suggestions are shown while typing."),
         def("editor.suggest.insertParentheses", e, Bool, json!(true), "Insert parentheses when accepting a method suggestion."),
         def("editor.suggest.maxVisibleSuggestions", e, Int { min: 3, max: 30 }, json!(12), "Maximum number of visible suggestions."),
-        def("editor.formatOnSave", e, Bool, json!(false), "Also format when saving (normally only Shift+Alt+F formats)."),
+        def("editor.formatOnSave", e, Bool, json!(false), "Also format when saving (normally only Shift+Alt+F formats, Alt+F in the terminal mode)."),
         def("format.braceStyle", fm, Enum(&["sameLine", "nextLine", "keep"]), json!("sameLine"), "Where the { goes: on the same line (Java style), on its own next line (C# style), or leave it as written."),
         def("format.spaceAfterKeywords", fm, Bool, json!(true), "if(x) -> if (x), also for, while, switch, catch."),
         def("format.spaceBeforeBraces", fm, Bool, json!(true), "){ -> ) {  and  }else -> } else."),

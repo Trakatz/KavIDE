@@ -848,6 +848,10 @@ pub fn format_braces(text: &str, lang: &Lang, unit: &str) -> String {
     // mark code bytes that are real braces
     let mut is_code = vec![true; bytes.len()];
     for sp in spans.iter() {
+        // CSS: `url(http://x)` is no `//` comment
+        if lang.mode == highlight::Mode::Css && sp.tok == crate::theme::Tok::Comment && text[sp.start..].starts_with("//") && sp.start > 0 && bytes[sp.start - 1] == b':' {
+            continue;
+        }
         if matches!(sp.tok, crate::theme::Tok::String | crate::theme::Tok::Comment) {
             for b in is_code.iter_mut().take(sp.end).skip(sp.start) {
                 *b = false;

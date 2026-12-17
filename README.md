@@ -93,7 +93,7 @@ Most actions sit on **Alt + a letter** that fits. `Alt+H` lists them all, `Alt+K
 | `Alt+N` | New file | | `F12` | Go to definition |
 | `Alt+C` | Theme | | `Alt+F` | Focus mode |
 | `Alt+,` | Settings | | `Alt+Shift+M` | Window ⇄ terminal mode |
-| `Shift+Alt+F` | Format document | | | |
+| `Shift+Alt+F` | Format document (terminal mode: `Alt+F`) | | | |
 
 The usual editor keys work too: `Ctrl+S`, `Ctrl+Z`, `Ctrl+F`, `Ctrl+/`, `Ctrl+Space` …
 `Ctrl+↑` / `Ctrl+↓` jump 5 lines. In the terminal, `neofetch` shows your PC, KavIDE and its tools.
@@ -114,17 +114,17 @@ Built in: Midnight Blue (default), Midnight Blue Light, Deep Ocean, Deep Sea Cor
 
 ## 🧹 Formatting and updates
 
-`Shift+Alt+F` tidies the current file: indentation, braces, spaces after `if`/`for`, around `=`, `+`, `<` … and after commas, and too many blank lines. It only runs when you press the key.
+`Shift+Alt+F` (terminal mode: `Alt+F`) tidies the current file: indentation, braces, spaces after `if`/`for`, around `=`, `+`, `<` … and after commas, and too many blank lines. It only runs when you press the key.
+
+It knows every language KavIDE opens: Java, C, C++, C#, JavaScript, TypeScript, Kotlin, Go, Rust, PHP, Dart, Swift, Scala, Groovy, PowerShell, Python (indent levels, `f(a=1)` stays), Lua and Ruby (`end` blocks), shell scripts (`if`/`fi`, `case`/`esac`, here-docs stay), Batch, SQL, HTML and XML (tags, `<pre>` stays), JSON, CSS, TOML, YAML, Dockerfile, Markdown and plain text.
 How it formats is set in **Settings → Format** (brace style, which spaces, max blank lines). Strings and comments are never touched.
 
 KavIDE checks GitHub for a new version at start. If there is one, a popup shows what's new and asks: **Update now**, **Later** or **Skip this version**. Nothing is installed without your click, and settings, projects and tools stay. Check by hand with *Gear → Check for Updates* (`:update` in the terminal mode). Turn the check off with `update.checkOnStartup`.
 
-## 🆕 What's new in v0.6.2
+## 🆕 What's new in v0.6.3
 
-* **Format on a key press:** `Shift+Alt+F` (window) / `Alt+Shift+F` (terminal mode) formats the file, with your own rules in *Settings → Format*.
-* **Tool updates:** the Tools tab shows each tool's version, finds newer ones and updates them. Tools can be uninstalled there too.
-* **KavIDE updates itself, when you say so:** a popup tells you about a new version, you choose *Update now*, *Later* or *Skip*.
-* **10 new themes:** Espresso, Glacier, Deep Sea Coral, Forest Cabin, Graphite, Neon Arcade, Terminal Green, Sakura, Sand Dune, Lavender Mist. The terminal mode gets Espresso, Glacier, Neon and Sakura.
+* **The formatter knows every language now:** besides the brace languages also Python, Lua, Ruby, shell scripts, Batch, SQL, HTML, XML, CSS, JSON, TOML, YAML, Dockerfile, Markdown and plain text. Ruby, shell, Batch and SQL files no longer lose their indentation.
+* **Terminal mode:** format with `Alt+F` (no Shift). The hint line at the bottom shows it.
 
 All versions and their notes: [Releases](https://github.com/Trakatz/KavIDE/releases).
 

@@ -1195,7 +1195,7 @@ impl App {
                 self.tui_switch_to_gui();
                 true
             }
-            K::AltShift('f') if self.tui.screen == Screen::Edit && !self.tui.term_focus && self.active_doc().is_some() => {
+            K::Alt('f') if self.tui.screen == Screen::Edit && !self.tui.term_focus && self.active_doc().is_some() => {
                 self.ex("format");
                 true
             }
@@ -5247,7 +5247,7 @@ impl App {
                 if let Some((m, err)) = self.tui.msg.clone() {
                     g.put(0, y, &m, if err { th.err } else { th.fg }, None, cols);
                 } else if self.tui.mode == VMode::Insert && !self.vim() {
-                    let hint = "Ctrl+S save  ·  Ctrl+Z/Y undo/redo  ·  Ctrl+F find  ·  Ctrl+P command  ·  Ctrl+W close  ·  Ctrl+E files  ·  Alt+R run  ·  Alt+H help";
+                    let hint = "Ctrl+S save  ·  Ctrl+Z/Y undo/redo  ·  Ctrl+F find  ·  Ctrl+P command  ·  Ctrl+W close  ·  Ctrl+E files  ·  Alt+F format  ·  Alt+R run  ·  Alt+H help";
                     g.put(0, y, hint, th.dim, None, cols);
                 } else if self.tui.mode == VMode::Insert {
                     g.put(0, y, "-- INSERT --", th.dim, None, cols);
@@ -5674,7 +5674,7 @@ fn draw_help(g: &mut Grid, th: &TuiTheme) {
         ("Ctrl+A/D  gT gt", "previous / next tab"),
         ("Ctrl+←/→  Shift", "jump words / select"),
         ("Ctrl+↑/↓", "jump 5 lines up / down"),
-        ("Alt+Shift+F", "format the file (:format)"),
+        ("Alt+F", "format / clean up the file (:format)"),
         ("Ctrl+W", "close tab (→ files when it was the last)"),
         ("Ctrl+E", "files explorer on/off (file stays open)"),
         ("c (files)", "duplicate file: Name-copy / MainCopy.java"),

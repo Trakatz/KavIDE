@@ -1716,9 +1716,9 @@ impl App {
         let hint = if self.tui.home_filtering {
             "type to filter  ·  Enter done  ·  Esc clear"
         } else if !menu_focus {
-            "W/S move · Enter open · p new · r rename · e edit · x delete · / filter · o show · Tab menu"
+            if self.active_doc().is_some() { "W/S move · Enter open · p new · r rename · e edit · x delete · / filter · o show · Tab menu · Esc editor" } else { "W/S move · Enter open · p new · r rename · e edit · x delete · / filter · o show · Tab menu" }
         } else {
-            "W/S move · Enter open · letters jump · Tab projects · Esc back · :q quit"
+            if self.active_doc().is_some() { "W/S move · Enter open · letters jump · Tab projects · Esc back to the editor · :q quit" } else { "W/S move · Enter open · letters jump · Tab projects · :q quit" }
         };
         self.draw_hintline(g, th, hint);
     }
@@ -1945,7 +1945,8 @@ impl App {
                     self.reveal_in_os(&p);
                 }
             }
-            K::Esc | K::Ch('q') => {
+            K::Esc => self.tui.screen = Screen::Home,
+            K::Ch('q') => {
                 self.tui.screen = if self.active_doc().is_some() { Screen::Edit } else { Screen::Home };
             }
             _ => {}
@@ -2021,9 +2022,9 @@ impl App {
         let hint = if let Some(id) = self.tools_ui.confirm_remove {
             format!("Uninstall {}? Its folder is deleted.  y = yes, any other key = no", crate::tools::def(id).map(|t| t.name).unwrap_or(""))
         } else if sel_n > 0 {
-            format!("Space select  ·  Enter install {sel_n} selected  ·  {upd}m all missing  ·  d uninstall  ·  r check updates  ·  Esc back")
+            format!("Space select  ·  Enter install {sel_n} selected  ·  {upd}m all missing  ·  d uninstall  ·  r check updates  ·  Esc menu")
         } else {
-            format!("Space select  ·  Enter install  ·  {upd}m all missing  ·  d uninstall  ·  r check updates  ·  Esc back")
+            format!("Space select  ·  Enter install  ·  {upd}m all missing  ·  d uninstall  ·  r check updates  ·  Esc menu")
         };
         if self.tools_ui.confirm_remove.is_some() {
             self.tui.msg = None;
@@ -2201,9 +2202,7 @@ impl App {
                     self.tui.files.outline_focus = true;
                 }
             }
-            K::Esc => {
-                self.tui.screen = if self.active_doc().is_some() { Screen::Edit } else { Screen::Home };
-            }
+            K::Esc => self.tui.screen = Screen::Home,
             _ => {}
         }
     }
@@ -3158,7 +3157,7 @@ impl App {
         let hint = if self.tui.files.filtering {
             format!("filter: {}_   (Enter opens, Esc clears)", self.tui.files.filter)
         } else {
-            "W/S move · D open · A up · Tab outline · / filter · n new · N folder · c duplicate · F2 rename · Del delete · Ctrl+C/X/V · o project · Esc back".to_string()
+            "W/S move · D open · A up · Tab outline · / filter · n new · N folder · c duplicate · F2 rename · Del delete · Ctrl+C/X/V · o project · Esc menu".to_string()
         };
         self.draw_hintline(g, th, &hint);
     }
@@ -3230,7 +3229,11 @@ impl App {
                     }
                 }
             }
-            K::Esc | K::Tab => self.tui.tree_focus = false,
+            K::Tab => self.tui.tree_focus = false,
+            K::Esc => {
+                self.tui.tree_focus = false;
+                self.tui.screen = Screen::Home;
+            }
             K::Ch('q') => {
                 self.tui.tree = false;
                 self.tui.tree_focus = false;
@@ -3254,8 +3257,8 @@ impl App {
                     self.tui.mode = VMode::Command;
                     self.tui.cmd.clear();
                 }
-                K::Esc => self.tui_open_files(None),
-                _ => self.tui_msg("Binary file - read only (:q closes it, Esc goes back)".to_string(), true),
+                K::Esc => self.tui.screen = Screen::Home,
+                _ => self.tui_msg("Binary file - read only (:q closes it, Esc goes to the menu)".to_string(), true),
             }
             return;
         }
@@ -3266,7 +3269,7 @@ impl App {
                     self.tui.cmd.clear();
                 }
                 _ if self.tui.mode == VMode::Command => self.cmdline_key(k),
-                K::Esc => self.tui_open_files(None),
+                K::Esc => self.tui.screen = Screen::Home,
                 _ => {}
             }
             return;
@@ -3402,8 +3405,13 @@ impl App {
         let mut retrigger = false;
         match k {
             K::Esc if !self.vim() => {
-                self.tui.comp = None;
-                self.set_cursor_anchor(cur, cur);
+                if anchor != cur {
+                    // first Esc drops the selection, the next one goes to the menu
+                    self.set_cursor_anchor(cur, cur);
+                } else {
+                    self.tui.comp = None;
+                    self.tui.screen = Screen::Home;
+                }
             }
             K::Esc => self.leave_insert(),
             K::Mv(dir, ctrl, shift) => {
@@ -4934,7 +4942,7 @@ impl App {
         if have_doc {
             self.draw_buffer(g, th, ex, body_top, ew, body_h, tab, &es);
         } else {
-            let msg = "No buffer.  Space f: files   :e name: new file   Esc: menu";
+            let msg = "No buffer.  Space f: files   :e name: new file   Esc: main menu";
             g.put(ex + ew.saturating_sub(msg.len()) / 2, body_top + body_h / 2, msg, th.dim, None, cols);
         }
 
@@ -5247,7 +5255,7 @@ impl App {
                 if let Some((m, err)) = self.tui.msg.clone() {
                     g.put(0, y, &m, if err { th.err } else { th.fg }, None, cols);
                 } else if self.tui.mode == VMode::Insert && !self.vim() {
-                    let hint = "Ctrl+S save  ·  Ctrl+Z/Y undo/redo  ·  Ctrl+F find  ·  Ctrl+P command  ·  Ctrl+W close  ·  Ctrl+E files  ·  Alt+F format  ·  Alt+R run  ·  Alt+H help";
+                    let hint = "Ctrl+S save  ·  Ctrl+Z/Y undo/redo  ·  Ctrl+F find  ·  Ctrl+P command  ·  Ctrl+W close  ·  Ctrl+E files  ·  Alt+F format  ·  Alt+R run  ·  Esc menu  ·  Alt+H help";
                     g.put(0, y, hint, th.dim, None, cols);
                 } else if self.tui.mode == VMode::Insert {
                     g.put(0, y, "-- INSERT --", th.dim, None, cols);
@@ -5651,7 +5659,7 @@ fn draw_help(g: &mut Grid, th: &TuiTheme) {
         ("W/S  ↑/↓", "move"),
         ("A/D  ←/→", "back / into"),
         ("Space E Enter", "select"),
-        ("Esc", "back"),
+        ("Esc", "main menu (from anywhere; again: back to the editor)"),
         ("EDITOR (nvim)", ""),
         ("i a o I A O", "insert"),
         ("Esc", "back to normal mode"),

@@ -121,10 +121,10 @@ How it formats is set in **Settings → Format** (brace style, which spaces, max
 
 KavIDE checks GitHub for a new version at start. If there is one, a popup shows what's new and asks: **Update now**, **Later** or **Skip this version**. Nothing is installed without your click, and settings, projects and tools stay. Check by hand with *Gear → Check for Updates* (`:update` in the terminal mode). Turn the check off with `update.checkOnStartup`.
 
-## 🆕 What's new in v0.6.3
+## 🆕 What's new in v0.6.4
 
-* **The formatter knows every language now:** besides the brace languages also Python, Lua, Ruby, shell scripts, Batch, SQL, HTML, XML, CSS, JSON, TOML, YAML, Dockerfile, Markdown and plain text. Ruby, shell, Batch and SQL files no longer lose their indentation.
-* **Terminal mode:** format with `Alt+F` (no Shift). The hint line at the bottom shows it.
+* **Terminal mode: `Esc` goes to the main menu from anywhere:** the editor, the file tree, the Files and the Tools screen. No need to close all files first. `Esc` in the menu goes back to the editor. A selection or an open popup is closed first.
+* The formatter (since v0.6.3) knows every language: `Shift+Alt+F` in the window, `Alt+F` in the terminal mode.
 
 All versions and their notes: [Releases](https://github.com/Trakatz/KavIDE/releases).
 

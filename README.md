@@ -11,9 +11,9 @@ Java comes first, but it also handles C, C++, C#, Python, JavaScript/TypeScript,
 
 ## Get started
 
-1. Download `KavIDE.exe` from [Releases](https://github.com/Trakatz/KavIDE/releases) and put it in its own folder, e.g. `Documents\KavIDE`.
-2. Start it. Windows may say "Windows protected your PC": click *More info* → *Run anyway*.
-3. Install Java (and other languages if you want): press `Alt+P` and choose **Tools: Install Java & Language Tools**.
+1. Download `KavIDE-vX.Y.Z-windows-x64.zip` from [Releases](https://github.com/Trakatz/KavIDE/releases) and unzip it anywhere, e.g. `Documents\KavIDE` or a USB stick.
+2. Start `KavIDE.exe`. Windows may say "Windows protected your PC": click *More info* → *Run anyway*.
+3. Install Java (and other languages if you want): press `Alt+P` and choose **Tools: Install Java & Language Tools**, or double-click `Install Tools.cmd`.
 
 That's it. **No admin rights are needed.** Everything is downloaded next to `KavIDE.exe`:
 
@@ -38,7 +38,7 @@ Or run the script yourself. It is plain PowerShell, so it needs nothing but Wind
 powershell -ExecutionPolicy Bypass -File get-tools.ps1 -Root C:\path\to\KavIDE jdk python node
 ```
 
-`get-tools.ps1` is in the release downloads and in `assets/`.
+`get-tools.ps1` is in the zip and in `assets/`. `python make-release-zip.py` builds the release zip.
 Names: `jdk mingw python node go kotlin ruby php dart lua busybox dotnet rust`.
 Without names it installs everything that is missing (about 4 GB). `-Force` reinstalls.
 

@@ -116,7 +116,7 @@ fn main() -> eframe::Result<()> {
         }
     }
     let mut vp = egui::ViewportBuilder::default()
-        .with_title("Kav IDE")
+        .with_title(if paths::tui_exe() { "Kav IDE TUI" } else { "Kav IDE" })
         .with_inner_size(size)
         .with_min_inner_size([640.0, 400.0])
         .with_decorations(!custom)

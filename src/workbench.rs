@@ -198,8 +198,54 @@ impl App {
 
             // header
             let head = Rect::from_min_size(rect.min, Vec2::new(rect.width(), 30.0));
+            let mut hu = ui.new_child(egui::UiBuilder::new().max_rect(head.shrink2(Vec2::new(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+            hu.spacing_mut().item_spacing.x = 4.0;
+            hu.style_mut().interaction.selectable_labels = false;
+            hu.label(RichText::new(icons::TERMINAL).font(icon_font(14.0)).color(theme.c("panelTitle.activeForeground")));
+            if self.terminals.len() <= 1 {
+                let title = self.terminals.first().map(|t| t.title.clone()).unwrap_or_else(|| "Shell".into());
+                hu.label(RichText::new(title).size(12.0).color(theme.c("panelTitle.activeForeground")));
+            } else {
+                for (i, term) in self.terminals.iter().enumerate() {
+                    let active = i == self.active_term;
+                    let g = hu.painter().layout_no_wrap(format!("{} {}", i + 1, term.title), FontId::proportional(11.5), Color32::WHITE);
+                    let (r, resp) = hu.allocate_exact_size(Vec2::new(g.size().x + 18.0, 20.0), Sense::click());
+                    let hov = hu.ctx().animate_bool(resp.id, resp.hovered());
+                    let bg = if active { theme.c("focusBorder").gamma_multiply(0.35) } else { Color32::from_white_alpha((14.0 * hov) as u8) };
+                    hu.painter().rect_filled(r, CornerRadius::same(10), bg);
+                    let fg = if active { theme.c("panelTitle.activeForeground") } else { theme.c("panelTitle.inactiveForeground") };
+                    hu.painter().galley(Pos2::new(r.left() + 9.0, r.center().y - g.size().y / 2.0), g, fg);
+                    if resp.on_hover_text("Switch shell (Alt+PageUp/PageDown)").clicked() {
+                        select = Some(i);
+                    }
+                }
+            }
+            let tabs_end = hu.cursor().min.x;
+            let buttons = hu.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                if icon_button(ui, theme, icons::CLOSE, "Hide (Ctrl+J)", 14.0).clicked() {
+                    actions.push("hide");
+                }
+                let mx = if self.panel_max { icons::CHEVRON_DOWN } else { "\u{eab7}" };
+                if icon_button(ui, theme, mx, "Maximize / Restore (Alt+M)", 14.0).clicked() {
+                    actions.push("max");
+                }
+                if icon_button(ui, theme, icons::TRASH, "Kill Shell (Alt+Shift+X)", 14.0).clicked() {
+                    actions.push("kill");
+                }
+                if icon_button(ui, theme, icons::CLEAR_ALL, "Clear (Alt+Shift+C)", 14.0).clicked() {
+                    actions.push("clear");
+                }
+                if icon_button(ui, theme, icons::ADD, "Another Shell (Alt+Shift+T)", 14.0).clicked() {
+                    actions.push("new");
+                }
+                ui.min_rect()
+            }).inner;
             // drag the header to dock the shell at the right or at the bottom
-            let mv = ui.interact(head.shrink2(Vec2::new(4.0, 4.0)), Id::new("shell-move"), Sense::drag());
+            // only the free part of the header: the tabs and buttons must stay clickable
+            let grab_left = if self.terminals.len() <= 1 { head.left() + 4.0 } else { tabs_end + 4.0 };
+            let grab = Rect::from_min_max(Pos2::new(grab_left, head.top() + 4.0), Pos2::new((buttons.left() - 4.0).max(grab_left), head.bottom() - 4.0));
+            let mv = ui.interact(grab, Id::new("shell-move"), Sense::drag());
             if mv.hovered() && !mv.dragged() {
                 ctx.set_cursor_icon(egui::CursorIcon::Grab);
             }
@@ -222,46 +268,6 @@ impl App {
                     }
                 }
             }
-            let mut hu = ui.new_child(egui::UiBuilder::new().max_rect(head.shrink2(Vec2::new(10.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
-            hu.spacing_mut().item_spacing.x = 4.0;
-            hu.label(RichText::new(icons::TERMINAL).font(icon_font(14.0)).color(theme.c("panelTitle.activeForeground")));
-            if self.terminals.len() <= 1 {
-                let title = self.terminals.first().map(|t| t.title.clone()).unwrap_or_else(|| "Shell".into());
-                hu.label(RichText::new(title).size(12.0).color(theme.c("panelTitle.activeForeground")));
-            } else {
-                for (i, term) in self.terminals.iter().enumerate() {
-                    let active = i == self.active_term;
-                    let g = hu.painter().layout_no_wrap(format!("{} {}", i + 1, term.title), FontId::proportional(11.5), Color32::WHITE);
-                    let (r, resp) = hu.allocate_exact_size(Vec2::new(g.size().x + 18.0, 20.0), Sense::click());
-                    let hov = hu.ctx().animate_bool(resp.id, resp.hovered());
-                    let bg = if active { theme.c("focusBorder").gamma_multiply(0.35) } else { Color32::from_white_alpha((14.0 * hov) as u8) };
-                    hu.painter().rect_filled(r, CornerRadius::same(10), bg);
-                    let fg = if active { theme.c("panelTitle.activeForeground") } else { theme.c("panelTitle.inactiveForeground") };
-                    hu.painter().galley(Pos2::new(r.left() + 9.0, r.center().y - g.size().y / 2.0), g, fg);
-                    if resp.on_hover_text("Switch shell (Alt+PageUp/PageDown)").clicked() {
-                        select = Some(i);
-                    }
-                }
-            }
-            hu.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                if icon_button(ui, theme, icons::CLOSE, "Hide (Ctrl+J)", 14.0).clicked() {
-                    actions.push("hide");
-                }
-                let mx = if self.panel_max { icons::CHEVRON_DOWN } else { "\u{eab7}" };
-                if icon_button(ui, theme, mx, "Maximize / Restore (Alt+M)", 14.0).clicked() {
-                    actions.push("max");
-                }
-                if icon_button(ui, theme, icons::TRASH, "Kill Shell (Alt+Shift+X)", 14.0).clicked() {
-                    actions.push("kill");
-                }
-                if icon_button(ui, theme, icons::CLEAR_ALL, "Clear (Alt+Shift+C)", 14.0).clicked() {
-                    actions.push("clear");
-                }
-                if icon_button(ui, theme, icons::ADD, "Another Shell (Alt+Shift+T)", 14.0).clicked() {
-                    actions.push("new");
-                }
-            });
 
             // body
             let body = Rect::from_min_max(Pos2::new(rect.left() + 6.0, head.bottom()), Pos2::new(rect.right() - 6.0, rect.bottom() - 6.0));

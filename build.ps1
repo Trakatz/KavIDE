@@ -9,9 +9,11 @@ if ($Debug) {
     cargo build
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Copy-Item target\debug\kav-ide.exe KavIDE.exe -Force
+    Copy-Item target\debug\kav-ide.exe KavIDE-TUI.exe -Force
 } else {
     cargo build --release
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Copy-Item target\release\kav-ide.exe KavIDE.exe -Force
+    Copy-Item target\release\kav-ide.exe KavIDE-TUI.exe -Force
 }
-Write-Host "Fertig: $PSScriptRoot\KavIDE.exe"
+Write-Host "Done: $PSScriptRoot\KavIDE.exe (window) and KavIDE-TUI.exe (terminal mode)"

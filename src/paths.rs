@@ -27,6 +27,21 @@ pub fn home() -> &'static Path {
 
 /// The folder with the portable toolchains (`tools/` next to KavIDE.exe).
 /// A copy in versions\vX.Y.Z finds the one two folders up.
+/// Started as the terminal-mode program: `KavIDE-TUI.exe` (any exe name with "tui") or `--tui`.
+pub fn tui_exe() -> bool {
+    if std::env::args().skip(1).any(|a| a == "--tui") {
+        return true;
+    }
+    if std::env::args().skip(1).any(|a| a == "--gui") {
+        return false;
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.file_stem().map(|s| s.to_string_lossy().to_lowercase()))
+        .map(|s| s.contains("tui"))
+        .unwrap_or(false)
+}
+
 pub fn tools_dir() -> Option<PathBuf> {
     if let Some(t) = std::env::var_os("KAV_TOOLS").map(PathBuf::from).filter(|t| t.is_dir()) {
         return Some(t);

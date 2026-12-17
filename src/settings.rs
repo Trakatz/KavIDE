@@ -122,7 +122,7 @@ fn schema() -> Vec<Def> {
         def("workbench.animations", w, Enum(&["smooth", "subtle", "off"]), json!("smooth"), "Animations: fading hovers, sliding panels, smooth scrolling and a gliding cursor."),
         def("workbench.animationSpeed", w, Float { min: 0.25, max: 3.0 }, json!(1.0), "Speed factor for animations (higher = slower)."),
         def("workbench.uiFontOffset", w, Float { min: -0.4, max: 0.4 }, json!(0.0), "Extra vertical offset of the UI font. The font is already centered automatically from its metrics; use this only for fine tuning."),
-        def("workbench.mode", w, Enum(&["gui", "tui"]), json!("gui"), "GUI: the normal window. TUI: everything becomes a keyboard-driven terminal-style screen (nvim-like editing, menus with W/A/S/D). Alt+Shift+M switches."),
+        def("workbench.mode", w, Enum(&["gui", "tui"]), json!("gui"), "GUI: the normal window. TUI: everything becomes a keyboard-driven terminal-style screen (nvim-like editing, menus with W/A/S/D). Alt+Shift+M switches. At start KavIDE.exe opens the GUI and KavIDE-TUI.exe the TUI."),
         def("tui.theme", w, Enum(&["Midnight", "Ember", "Moss", "Amber", "Paper", "IDE theme"]), json!("Midnight"), "Color theme of the TUI mode."),
         def("tui.fontSize", w, Int { min: 9, max: 32 }, json!(15), "Font size of the TUI mode (every cell has the same size)."),
         def("tui.fontFamily", w, Str, json!(""), "Font of the TUI mode. Empty = a Nerd Font if one is installed, else the editor font."),

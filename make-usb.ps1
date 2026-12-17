@@ -5,7 +5,7 @@ param([Parameter(Mandatory = $true)][string]$Target)
 $src = $PSScriptRoot
 New-Item -ItemType Directory -Force $Target | Out-Null
 
-foreach ($f in 'KavIDE.exe', 'README.md') {
+foreach ($f in 'KavIDE.exe', 'KavIDE-TUI.exe', 'README.md') {
     Copy-Item (Join-Path $src $f) $Target -Force
 }
 foreach ($d in 'jdk', 'tools', 'data', 'themes', 'Projects') {
@@ -18,4 +18,4 @@ foreach ($d in 'jdk', 'tools', 'data', 'themes', 'Projects') {
         if ($LASTEXITCODE -ge 8) { throw "robocopy failed for $d ($LASTEXITCODE)" }
     }
 }
-Write-Host "Done: $Target  - start KavIDE.exe there."
+Write-Host "Done: $Target  - start KavIDE.exe (window) or KavIDE-TUI.exe (terminal mode) there."

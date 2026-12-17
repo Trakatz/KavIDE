@@ -25,6 +25,8 @@ def version():
 def files():
     """(path on disk, path in zip) for everything that belongs to the portable app."""
     yield os.path.join(ROOT, "KavIDE.exe"), "KavIDE.exe"
+    if os.path.isfile(os.path.join(ROOT, "KavIDE-TUI.exe")):
+        yield os.path.join(ROOT, "KavIDE-TUI.exe"), "KavIDE-TUI.exe"
     yield os.path.join(ROOT, "README.md"), "README.md"
     for top in ("jdk", "tools", "themes", "data"):
         base = os.path.join(ROOT, top)

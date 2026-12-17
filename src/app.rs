@@ -248,7 +248,12 @@ impl App {
     pub fn new(cc: &eframe::CreationContext, custom_titlebar: bool) -> App {
         let ctx = cc.egui_ctx.clone();
         egui_extras_install(&ctx);
-        let settings = Settings::load();
+        let mut settings = Settings::load();
+        // KavIDE.exe starts the window (GUI), KavIDE-TUI.exe the terminal mode
+        let mode = if crate::paths::tui_exe() { "tui" } else { "gui" };
+        if settings.str("workbench.mode") != mode {
+            settings.set("workbench.mode", serde_json::json!(mode));
+        }
         let (themes, theme_errors) = theme::load_all();
         let (index_tx, index_rx) = channel();
         let (project_tx, project_rx) = channel();
@@ -1457,11 +1462,12 @@ impl App {
         self.terminals.iter().position(|t| !t.title.starts_with("Run:"))
     }
 
-    /// Build a command line in the syntax of the configured shell.
-    fn shell_line(&self, program: &str, args: &[String], cwd: Option<&Path>) -> String {
-        let shell = self.settings.str("terminal.integrated.shell").to_lowercase();
-        let kavsh = crate::prompt::is_kavsh(&shell) && crate::paths::tools_dir().map(|t| t.join("busybox").join("busybox.exe").is_file()).unwrap_or(false);
-        let shell = if crate::prompt::is_kavsh(&shell) && !kavsh { "powershell.exe".to_string() } else { shell };
+    /// Build a command line in the syntax of the shell that really runs in the terminal
+    /// (`shell` = its title: kavsh, powershell, cmd, bash ...; kavsh falls back to PowerShell
+    /// when the tools are not installed yet).
+    fn shell_line(&self, shell: &str, program: &str, args: &[String], cwd: Option<&Path>) -> String {
+        let shell = shell.to_lowercase();
+        let kavsh = crate::prompt::is_kavsh(&shell);
         let ps = shell.contains("powershell") || shell.contains("pwsh");
         let cmd = shell.contains("cmd");
         let q = |s: &str| -> String {
@@ -1514,10 +1520,10 @@ impl App {
 
     fn start_run(&mut self, program: String, args: Vec<String>, cwd: Option<PathBuf>, title: String) {
         if self.settings.bool("terminal.integrated.runInShell") {
-            let line = self.shell_line(&program, &args, cwd.as_deref());
-            let sh = self.settings.str("terminal.integrated.shell").to_lowercase();
-            let kavsh_line = crate::prompt::is_kavsh(&sh) || sh.contains("bash") || sh.ends_with("sh.exe") || sh == "sh";
             if let Some(i) = self.user_shell(cwd.clone()) {
+                let sh = self.terminals[i].title.to_lowercase();
+                let line = self.shell_line(&sh, &program, &args, cwd.as_deref());
+                let kavsh_line = crate::prompt::is_kavsh(&sh) || sh.contains("bash") || sh == "sh";
                 self.active_term = i;
                 self.panel_visible = true;
                 self.term_focus = true;

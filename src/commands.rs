@@ -52,6 +52,7 @@ pub static COMMANDS: &[Command] = &[
     cmd("workbench.action.terminal.toggleTerminal", "View: Toggle Terminal", &["ctrl+`", "ctrl+oem_5"]),
     cmd("workbench.action.terminal.new", "Terminal: Create New Terminal", &["alt+shift+t"]),
     cmd("workbench.action.terminal.togglePosition", "Terminal: Move Right / Bottom (or drag its title bar)", &["alt+shift+p"]),
+    cmd("kav.checkUpdate", "KavIDE: Check for Updates", &[]),
     cmd("kav.openTools", "Tools: Open Tools (Java & languages, install without admin rights)", &[]),
     cmd("kav.installTools", "Tools: Install All Missing Tools (no admin rights)", &[]),
     cmd("workbench.action.terminal.kill", "Terminal: Kill the Active Terminal Instance", &["alt+shift+x"]),

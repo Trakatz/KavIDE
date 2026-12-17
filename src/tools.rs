@@ -2,7 +2,8 @@
 //! The download itself is `assets/get-tools.ps1`; this module knows where each tool lands,
 //! reads the installer's output for live progress and keeps the user's selection.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::mpsc::{channel, Receiver};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -53,11 +54,51 @@ pub enum Live {
     Already,
 }
 
+/// Installed and newest version of a tool (texts as the installer prints them).
+#[derive(Clone, Debug, Default)]
+pub struct VerInfo {
+    pub installed: String,
+    pub latest: String,
+}
+
+impl VerInfo {
+    /// The installed version, short: `25.0.1`.
+    pub fn have(&self) -> Option<String> {
+        ver_key(&self.installed).map(|v| join(&v))
+    }
+    /// The newer version, if there is one.
+    pub fn update(&self) -> Option<String> {
+        let (a, b) = (ver_key(&self.installed)?, ver_key(&self.latest)?);
+        (b > a).then(|| join(&b))
+    }
+}
+
+fn join(v: &[u32]) -> String {
+    v.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(".")
+}
+
+/// First version number in a text: `rustc 1.100.1 (abc)` -> [1, 100, 1].
+pub fn ver_key(s: &str) -> Option<Vec<u32>> {
+    let re = regex::Regex::new(r"\d+(?:\.\d+)+").ok()?;
+    let m = re.find(s)?;
+    Some(m.as_str().split('.').filter_map(|p| p.parse().ok()).collect())
+}
+
 #[derive(Default)]
 pub struct ToolsUi {
     pub selected: BTreeSet<&'static str>,
     pub cursor: usize,
     cache: Option<(Instant, Vec<Found>)>,
+    /// result of the last update check
+    pub versions: HashMap<String, VerInfo>,
+    pub checked: bool,
+    check_rx: Option<Receiver<Result<HashMap<String, VerInfo>, String>>>,
+    pub check_error: Option<String>,
+    /// tools being removed right now
+    pub removing: HashSet<String>,
+    remove_rx: Vec<Receiver<(String, Result<(), String>)>>,
+    /// the tool whose "Uninstall?" question is open
+    pub confirm_remove: Option<&'static str>,
 }
 
 impl ToolsUi {
@@ -75,11 +116,115 @@ impl ToolsUi {
     pub fn refresh(&mut self) {
         self.cache = None;
     }
+    pub fn checking(&self) -> bool {
+        self.check_rx.is_some()
+    }
+
+    /// Ask the installer which versions are installed and which are the newest (in the background).
+    pub fn start_check(&mut self, ctx: &egui::Context) {
+        if self.check_rx.is_some() {
+            return;
+        }
+        let script = match write_script() {
+            Ok(p) => p,
+            Err(e) => {
+                self.check_error = Some(e);
+                return;
+            }
+        };
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let mut cmd = std::process::Command::new("powershell.exe");
+            cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(&script).arg("-Root").arg(crate::paths::home()).arg("-Check");
+            crate::paths::hide_console(&mut cmd);
+            let res = match cmd.output() {
+                Ok(o) => {
+                    let text = String::from_utf8_lossy(&o.stdout);
+                    let mut m = HashMap::new();
+                    for line in text.lines() {
+                        let f: Vec<&str> = line.split('\t').collect();
+                        if f.len() >= 4 && f[0] == "CHECK" {
+                            m.insert(f[1].to_string(), VerInfo { installed: f[2].trim().to_string(), latest: f[3].trim().to_string() });
+                        }
+                    }
+                    Ok(m)
+                }
+                Err(e) => Err(format!("Could not start PowerShell: {e}")),
+            };
+            let _ = tx.send(res);
+            ctx.request_repaint();
+        });
+        self.check_rx = Some(rx);
+        self.check_error = None;
+    }
+
+    /// Remove a tool's folder (in the background).
+    pub fn start_remove(&mut self, id: &'static str, dir: PathBuf, ctx: &egui::Context) {
+        if !self.removing.insert(id.to_string()) {
+            return;
+        }
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let r = std::fs::remove_dir_all(&dir).map_err(|e| e.to_string());
+            let _ = tx.send((id.to_string(), r));
+            ctx.request_repaint();
+        });
+        self.remove_rx.push(rx);
+    }
+
+    /// Collect finished checks / removals. Returns messages for the user (text, is_error).
+    pub fn poll(&mut self) -> Vec<(String, bool)> {
+        let mut msgs = Vec::new();
+        if let Some(rx) = &self.check_rx {
+            if let Ok(r) = rx.try_recv() {
+                self.check_rx = None;
+                self.checked = true;
+                match r {
+                    Ok(m) => self.versions = m,
+                    Err(e) => self.check_error = Some(e),
+                }
+            }
+        }
+        let mut keep = Vec::new();
+        for rx in self.remove_rx.drain(..) {
+            match rx.try_recv() {
+                Ok((id, r)) => {
+                    self.removing.remove(&id);
+                    self.versions.remove(&id);
+                    self.cache = None;
+                    let name = def(&id).map(|t| t.name).unwrap_or("Tool");
+                    msgs.push(match r {
+                        Ok(_) => (format!("{name} uninstalled."), false),
+                        Err(e) => (format!("{name}: could not remove everything ({e}). Is a program of it still running?"), true),
+                    });
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => keep.push(rx),
+                Err(_) => {}
+            }
+        }
+        self.remove_rx = keep;
+        msgs
+    }
+
+    /// Ids of portable tools with a newer version.
+    pub fn updates(&self) -> Vec<&'static str> {
+        TOOLS.iter().filter(|t| self.versions.get(t.id).and_then(|v| v.update()).is_some()).map(|t| t.id).collect()
+    }
+
     pub fn toggle(&mut self, id: &'static str) {
         if !self.selected.remove(id) {
             self.selected.insert(id);
         }
     }
+}
+
+/// The installer script, written next to the settings (it is built into KavIDE.exe).
+pub fn write_script() -> Result<PathBuf, String> {
+    let script = crate::paths::data().join("get-tools.ps1");
+    std::fs::write(&script, include_str!("../assets/get-tools.ps1")).map_err(|e| format!("Could not write {}: {e}", script.display()))?;
+    Ok(script)
 }
 
 pub fn def(id: &str) -> Option<&'static ToolDef> {
@@ -177,6 +322,15 @@ pub fn short(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions() {
+        let v = VerInfo { installed: "rustc 1.99.0 (abc 2026-01-01)".into(), latest: "rustc 1.100.1".into() };
+        assert_eq!(v.update().as_deref(), Some("1.100.1"));
+        let v = VerInfo { installed: "25.0.5.1".into(), latest: "Temurin jdk-25.0.5.1+2".into() };
+        assert_eq!(v.update(), None);
+        assert_eq!(ver_key("winlibs-x86_64-posix-seh-gcc-16.2.0-mingw"), Some(vec![16, 2, 0]));
+    }
 
     #[test]
     fn reads_installer_output() {

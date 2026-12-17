@@ -95,6 +95,26 @@ pub fn themes() -> Vec<TuiTheme> {
             ["#ffcc33", "#ffd966", "#ffe08a", "#e69b00", "#ffbf40", "#7a5200", "#ffd24d", "#ffb84d"],
         ),
         th(
+            "Espresso",
+            ["#1b1411", "#241a16", "#e8d8c8", "#8f7a6a", "#e0a96d", "#d79fbd", "#4a3326", "#231a16", "#3a2a22", "#e0a96d", "#a8c686", "#d79fbd", "#f2c38b", "#e5604f", "#f2c38b", "#a8c686"],
+            ["#e57d5a", "#e0b872", "#f2c38b", "#a8c686", "#d79fbd", "#6e5b4e", "#d79fbd", "#d6a77a"],
+        ),
+        th(
+            "Glacier",
+            ["#1e2430", "#242b38", "#d8dee9", "#7b8799", "#88c0d0", "#b48ead", "#3b4a62", "#252d3b", "#34405a", "#88c0d0", "#a3be8c", "#b48ead", "#ebcb8b", "#bf616a", "#ebcb8b", "#a3be8c"],
+            ["#81a1c1", "#8fbcbb", "#88c0d0", "#a3be8c", "#b48ead", "#5d6b80", "#d08770", "#81a1c1"],
+        ),
+        th(
+            "Neon",
+            ["#16112a", "#1d1636", "#e6defc", "#7f72a8", "#ff4fd8", "#3ef2ff", "#3d2470", "#1f1738", "#3a2c66", "#3ef2ff", "#7dff8a", "#ff4fd8", "#ffd84f", "#ff4f6b", "#ffd84f", "#7dff8a"],
+            ["#ff4fd8", "#3ef2ff", "#ffd84f", "#7dff8a", "#ff8f4f", "#6a5d94", "#ff8f4f", "#3ef2ff"],
+        ),
+        th(
+            "Sakura",
+            ["#fdf6f8", "#f6e8ee", "#4a3540", "#9c7f8c", "#d6457a", "#7a5bb8", "#f6c6d6", "#faeaf0", "#ead0da", "#d6457a", "#3f8f5a", "#7a5bb8", "#c96a1e", "#c0392b", "#c96a1e", "#3f8f5a"],
+            ["#c2356b", "#7a5bb8", "#2f7fb6", "#3f8f5a", "#c96a1e", "#b39aa6", "#c96a1e", "#8a5a70"],
+        ),
+        th(
             "Paper",
             ["#f6f3ea", "#ebe6d8", "#2b2a26", "#8c877a", "#2f6fdb", "#8b46c9", "#cfdcf5", "#eee9dc", "#d4cdbb", "#2f6fdb", "#2e8b57", "#8b46c9", "#b8860b", "#c0392b", "#b8860b", "#2e8b57"],
             ["#8b46c9", "#1f7a8c", "#2f6fdb", "#2e8b57", "#c2571a", "#9a9484", "#b8860b", "#5a5a5a"],
@@ -1021,6 +1041,10 @@ impl App {
                 }
                 continue;
             }
+            if self.updater.popup {
+                self.update_popup_key(k);
+                continue;
+            }
             match self.tui.screen {
                 Screen::Home => self.home_key(k),
                 Screen::Files => self.files_key(k),
@@ -1110,6 +1134,9 @@ impl App {
         if let Some((sel, _)) = self.tui.theme_pick.clone() {
             self.draw_theme_pick(&mut g, &th, sel);
         }
+        if self.updater.popup {
+            self.draw_update_popup(&mut g, &th);
+        }
         // panic button + window controls: only while the mouse moves
         let mouse_recent = now - self.tui.last_mouse < 2.0;
         if mouse_recent {
@@ -1166,6 +1193,10 @@ impl App {
         match k {
             K::AltShift('m') => {
                 self.tui_switch_to_gui();
+                true
+            }
+            K::AltShift('f') if self.tui.screen == Screen::Edit && !self.tui.term_focus && self.active_doc().is_some() => {
+                self.ex("format");
                 true
             }
             K::AltShift('p') => {
@@ -1734,10 +1765,107 @@ impl App {
         g.put(cols.saturating_sub(v.len()), rows - 1, &v, th.dim, None, cols);
     }
 
+    // ------------------------------------------------------------------ update popup
+
+    fn update_popup_key(&mut self, k: K) {
+        use crate::update::State;
+        match self.updater.state.clone() {
+            State::Available(rel) => match k {
+                K::Enter | K::Ch('u') | K::Ch('y') => {
+                    let ctx = self.ctx.clone();
+                    self.updater.start_install(&ctx);
+                }
+                K::Ch('s') => {
+                    self.settings.set("update.skipVersion", serde_json::json!(rel.version));
+                    self.updater.popup = false;
+                }
+                K::Esc | K::Ch('l') | K::Ch('n') | K::Ch('q') => self.updater.popup = false,
+                _ => {}
+            },
+            State::Downloading(_) => {
+                if matches!(k, K::Esc | K::Ch('q')) {
+                    self.updater.popup = false;
+                }
+            }
+            State::Ready(_) => match k {
+                K::Enter | K::Ch('r') | K::Ch('y') => {
+                    self.updater.popup = false;
+                    self.restart_after_update();
+                }
+                K::Esc | K::Ch('l') | K::Ch('n') | K::Ch('q') => self.updater.popup = false,
+                _ => {}
+            },
+            _ => self.updater.popup = false,
+        }
+    }
+
+    fn draw_update_popup(&mut self, g: &mut Grid, th: &TuiTheme) {
+        use crate::update::State;
+        let (cols, rows) = (g.cols, g.rows);
+        let mut lines: Vec<(String, Color32)> = Vec::new();
+        let (title, keys) = match self.updater.state.clone() {
+            State::Available(rel) => {
+                lines.push((format!("You have v{}.  Download: {}", crate::update::current(), crate::update::size_text(rel.size)), th.dim));
+                lines.push((String::new(), th.fg));
+                // wrap the notes to the popup width
+                let wrap = cols.saturating_sub(12).clamp(30, 84);
+                for (l, head) in crate::update::note_lines(&rel.notes) {
+                    let mut cur = String::new();
+                    for word in l.split(' ') {
+                        if !cur.is_empty() && cur.chars().count() + 1 + word.chars().count() > wrap {
+                            lines.push((std::mem::take(&mut cur), if head { th.accent } else { th.fg }));
+                            cur.push_str("   ");
+                        }
+                        if !cur.is_empty() && !cur.ends_with("   ") {
+                            cur.push(' ');
+                        }
+                        cur.push_str(word);
+                    }
+                    lines.push((cur, if head { th.accent } else { th.fg }));
+                }
+                lines.truncate(rows.saturating_sub(10).max(6));
+                lines.push((String::new(), th.fg));
+                lines.push(("Settings, projects and tools stay as they are.".into(), th.dim));
+                (format!(" KavIDE v{} is out ", rel.version), "Enter update now  ·  l later  ·  s skip this version")
+            }
+            State::Downloading(rel) => {
+                let spin = ['|', '/', '-', '\\'][((self.ctx.input(|i| i.time) * 6.0) as usize) % 4];
+                self.ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                lines.push((format!("{spin} downloading {} ... you can keep working", crate::update::size_text(rel.size)), th.warn));
+                (format!(" Updating to v{} ", rel.version), "Esc hide")
+            }
+            State::Ready(v) => {
+                lines.push((format!("KavIDE v{v} is installed."), th.ok));
+                lines.push(("Restart to use it. Open files come back.".into(), th.dim));
+                (" Update done ".to_string(), "Enter restart now  ·  l later")
+            }
+            State::Failed(e) => {
+                lines.push((e, th.err));
+                lines.push(("KavIDE still works as before.".into(), th.dim));
+                (" Update failed ".to_string(), "any key: close")
+            }
+            _ => return,
+        };
+        let w = lines.iter().map(|(l, _)| l.chars().count()).max().unwrap_or(0).max(keys.chars().count()).max(40).min(cols.saturating_sub(4)) + 4;
+        let h = lines.len() + 4;
+        let x = cols.saturating_sub(w) / 2;
+        let y = rows.saturating_sub(h) / 3;
+        g.fill(x, y, w, h, th.panel);
+        g.frame(x, y, w, h, &title, th.accent, th.accent, th.panel);
+        for (i, (l, c)) in lines.iter().enumerate() {
+            g.put(x + 2, y + 1 + i, l, *c, None, x + w - 2);
+        }
+        g.put(x + 2, y + h - 2, keys, th.accent2, None, x + w - 2);
+    }
+
     // ------------------------------------------------------------------ tools screen
 
     fn tui_open_tools(&mut self) {
         self.tools_ui.refresh();
+        if !self.tools_ui.checked {
+            let ctx = self.ctx.clone();
+            self.tools_ui.start_check(&ctx);
+        }
         self.tui.screen = Screen::Tools;
         self.tui.mode = VMode::Normal;
     }
@@ -1747,6 +1875,14 @@ impl App {
         let n = TOOLS.len();
         let cur = self.tools_ui.cursor.min(n - 1);
         let running = self.tools_running();
+        if let Some(id) = self.tools_ui.confirm_remove {
+            // "Uninstall X? y/n"
+            if matches!(k, K::Ch('y') | K::Ch('Y') | K::Ch('j') | K::Ch('J')) {
+                self.uninstall_tool(id);
+            }
+            self.tools_ui.confirm_remove = None;
+            return;
+        }
         match k {
             K::Up | K::Ch('k') | K::Ch('w') => self.tools_ui.cursor = (cur + n - 1) % n,
             K::Down | K::Ch('j') | K::Ch('s') => self.tools_ui.cursor = (cur + 1) % n,
@@ -1780,7 +1916,30 @@ impl App {
                     self.install_from_tab(missing, false);
                 }
             }
-            K::Ch('r') => self.tools_ui.refresh(),
+            K::Ch('r') => {
+                self.tools_ui.refresh();
+                let ctx = self.ctx.clone();
+                self.tools_ui.start_check(&ctx);
+                self.tui_msg("Looking for updates ...", false);
+            }
+            K::Ch('u') => {
+                let ups = self.tools_ui.updates();
+                if running {
+                    self.tui_msg("The installer is still running", true);
+                } else if ups.is_empty() {
+                    self.tui_msg(if self.tools_ui.checking() { "Still looking for updates ..." } else { "Everything is up to date" }, false);
+                } else {
+                    let names: Vec<String> = if ups.contains(&TOOLS[cur].id) { vec![TOOLS[cur].id.to_string()] } else { ups.iter().map(|s| s.to_string()).collect() };
+                    self.install_from_tab(names, true);
+                }
+            }
+            K::Ch('d') | K::Del => {
+                if matches!(crate::tools::find(&TOOLS[cur], &self.settings.str("java.home")), Found::Portable(_)) {
+                    self.tools_ui.confirm_remove = Some(TOOLS[cur].id);
+                } else {
+                    self.tui_msg(format!("{} is not in KavIDE's folder", TOOLS[cur].name), true);
+                }
+            }
             K::Ch('o') => {
                 if let Found::Portable(p) | Found::System(p) = crate::tools::find(&TOOLS[cur], &self.settings.str("java.home")) {
                     self.reveal_in_os(&p);
@@ -1821,10 +1980,18 @@ impl App {
             let checked = self.tools_ui.selected.contains(t.id);
             g.put(x + 2, y, if checked { "[x]" } else { "[ ]" }, if checked { th.accent } else { th.dim }, None, x + w);
             g.put(x + 6, y, t.name, th.fg, None, x + w);
-            let info = format!("{}  ~{}", t.what, crate::tools::size_text(t.mb));
+            let ver = self.tools_ui.versions.get(t.id).cloned().unwrap_or_default();
+            let portable = matches!(found, Found::Portable(_));
+            let info = match ver.have().filter(|_| portable) {
+                Some(v) => format!("{}  v{v}", t.what),
+                None => format!("{}  ~{}", t.what, crate::tools::size_text(t.mb)),
+            };
             let live = self.tools_live.get(t.id).cloned();
+            let upd = if portable { ver.update() } else { None };
             let (txt, col) = match (&live, found) {
+                _ if self.tools_ui.removing.contains(t.id) => (format!("{spin} removing"), th.warn),
                 (Some(Live::Installing), _) if running => (format!("{spin} installing"), th.warn),
+                (_, Found::Portable(_)) if upd.is_some() => (format!("↑ v{}", upd.clone().unwrap_or_default()), th.warn),
                 (Some(Live::Failed(_)), Found::Missing) => ("✗ failed".to_string(), th.err),
                 (_, Found::Portable(_)) => ("✓ installed".to_string(), th.ok),
                 (_, Found::System(_)) => ("● on this PC".to_string(), th.accent2),
@@ -1849,12 +2016,23 @@ impl App {
             }
         }
         let sel_n = self.tools_ui.selected.len();
-        let hint = if sel_n > 0 {
-            format!("Space select  ·  Enter install {sel_n} selected  ·  m all missing  ·  a all/none  ·  o show folder  ·  Esc back")
+        let ups = self.tools_ui.updates().len();
+        let upd = if ups > 0 { format!("u update ({ups})  ·  ") } else { String::new() };
+        let hint = if let Some(id) = self.tools_ui.confirm_remove {
+            format!("Uninstall {}? Its folder is deleted.  y = yes, any other key = no", crate::tools::def(id).map(|t| t.name).unwrap_or(""))
+        } else if sel_n > 0 {
+            format!("Space select  ·  Enter install {sel_n} selected  ·  {upd}m all missing  ·  d uninstall  ·  r check updates  ·  Esc back")
         } else {
-            "Space select  ·  Enter install this one  ·  m all missing  ·  a all/none  ·  o show folder  ·  Esc back".to_string()
+            format!("Space select  ·  Enter install  ·  {upd}m all missing  ·  d uninstall  ·  r check updates  ·  Esc back")
         };
+        if self.tools_ui.confirm_remove.is_some() {
+            self.tui.msg = None;
+        }
         self.draw_hintline(g, th, &hint);
+        if self.tools_ui.checking() {
+            let t = "looking for updates ...";
+            g.put((x + w).saturating_sub(t.len()), 2, t, th.dim, None, x + w);
+        }
     }
 
     // ------------------------------------------------------------------ files (explorer menu)
@@ -4470,16 +4648,27 @@ impl App {
                 }
                 self.tui_open_tools();
             }
+            "update" | "checkupdate" => {
+                self.updater.check(&self.ctx.clone(), true);
+                self.tui_msg("Looking for a new KavIDE version ...", false);
+            }
             "format" | "fmt" => {
                 let es = EditorSettings::from(&self.settings);
                 let Some(d) = self.active_doc() else { return };
-                if d.lang.c_like_braces {
-                    let t = d::format_braces(&d.text, d.lang, &es.unit());
-                    let cur = d.sel.1;
+                if crate::format::supported(d.lang) {
+                    let t = crate::format::format(&d.text, d.lang, &es.unit(), &es.fmt);
+                    if t == d.text {
+                        self.tui_msg("Already formatted", false);
+                        return;
+                    }
+                    // the cursor stays on its line
+                    let (l, _) = d.line_col(d.sel.1);
                     self.snap();
                     let cs: Vec<char> = t.chars().collect();
-                    let c = clamp_normal(&cs, cur.min(cs.len()));
+                    let c = clamp_normal(&cs, idx_of(&cs, l.min(line_count(&cs) - 1), 0));
+                    let c = first_non_blank(&cs, c);
                     self.set_text(t, c);
+                    self.tui_msg("Formatted  (settings: Format)", false);
                 } else {
                     self.tui_msg("No formatter for this language", true);
                 }
@@ -5485,6 +5674,7 @@ fn draw_help(g: &mut Grid, th: &TuiTheme) {
         ("Ctrl+A/D  gT gt", "previous / next tab"),
         ("Ctrl+←/→  Shift", "jump words / select"),
         ("Ctrl+↑/↓", "jump 5 lines up / down"),
+        ("Alt+Shift+F", "format the file (:format)"),
         ("Ctrl+W", "close tab (→ files when it was the last)"),
         ("Ctrl+E", "files explorer on/off (file stays open)"),
         ("c (files)", "duplicate file: Name-copy / MainCopy.java"),

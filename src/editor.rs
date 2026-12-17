@@ -41,6 +41,7 @@ pub struct EditorSettings {
     pub smooth_caret: f32, // animation seconds, 0 = off
     /// Extra space between the line numbers and the text (focus mode centering).
     pub pad_left: f32,
+    pub fmt: crate::format::FormatOptions,
 }
 
 impl EditorSettings {
@@ -83,6 +84,7 @@ impl EditorSettings {
             scroll_beyond: s.bool("editor.scrollBeyondLastLine"),
             auto_import: s.bool("java.completion.autoImport"),
             pad_left: 0.0,
+            fmt: crate::format::FormatOptions::from(s),
             smooth_caret: if s.bool("editor.smoothCaret") && s.str("workbench.animations") != "off" { 0.07 } else { 0.0 },
         }
     }
@@ -158,8 +160,8 @@ pub fn run_command(doc: &mut Document, cmd: &str, ctx: &egui::Context, s: &Edito
         "editor.action.transformToLowercase" => d::transform_case(&doc.text, sel, false),
         "editor.action.trimTrailingWhitespace" => Some(d::trim_trailing(&doc.text, sel)),
         "editor.action.formatDocument" => {
-            if lang.c_like_braces && lang.mode == highlight::Mode::Code || lang.mode == highlight::Mode::Json || lang.mode == highlight::Mode::Css {
-                let t = d::format_braces(&doc.text, lang, &unit);
+            if crate::format::supported(lang) {
+                let t = crate::format::format(&doc.text, lang, &unit, &s.fmt);
                 let (l, c) = doc.line_col(sel.0);
                 let mut nd = d::Edit { text: t, sel: (0, 0) };
                 // keep cursor on the same line

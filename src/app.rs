@@ -204,6 +204,7 @@ pub struct App {
     /// per tool: what the installer printed
     pub tools_live: HashMap<String, crate::tools::Live>,
     pub tools_ui: crate::tools::ToolsUi,
+    pub updater: crate::update::Updater,
     /// why the last delete failed (shown by the TUI)
     pub last_error: Option<String>,
     pub toasts: Vec<(String, Level, f64)>,
@@ -314,6 +315,7 @@ impl App {
             tools_log_term: None,
             tools_live: HashMap::new(),
             tools_ui: Default::default(),
+            updater: Default::default(),
             toasts: Vec::new(),
             modal: None,
             new_project: None,
@@ -374,7 +376,29 @@ impl App {
         if java::index_file().exists() {
             java::load_index_async(app.index_tx.clone(), ctx.clone());
         }
+        // KavIDE updates: clean up after the last one, look for a new one (asks first)
+        crate::update::cleanup();
+        if app.settings.bool("update.checkOnStartup") && (std::env::var("KAV_SELFTEST").is_err() || std::env::var("KAV_UPDATE_CHECK").is_ok()) {
+            app.updater.check(&ctx, false);
+        }
         app
+    }
+
+    /// Restart into the freshly installed version (unsaved files: ask to save first).
+    pub fn restart_after_update(&mut self) {
+        let dirty = self.tabs.iter().filter(|t| t.doc().map(|d| d.dirty).unwrap_or(false)).count();
+        if dirty > 0 {
+            self.toast(format!("{dirty} file(s) not saved - save them, then restart."), Level::Warn);
+            return;
+        }
+        self.save_session();
+        match crate::update::restart() {
+            Ok(_) => {
+                self.allow_close = true;
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Err(e) => self.toast(format!("Could not restart: {e}"), Level::Error),
+        }
     }
 
     // ------------------------------------------------------------ helpers
@@ -633,6 +657,7 @@ impl App {
     pub fn save_tab(&mut self, i: usize, save_as: bool) -> bool {
         let (trim, fnl, fmt) = (self.settings.bool("files.trimTrailingWhitespace"), self.settings.bool("files.insertFinalNewline"), self.settings.bool("editor.formatOnSave"));
         let unit = self.editor_settings().unit();
+        let fopts = crate::format::FormatOptions::from(&self.settings);
         let ws = self.workspace();
         let Some(tab) = self.tabs.get_mut(i) else { return false };
         let Some(d) = tab.doc_mut() else { return false };
@@ -646,8 +671,8 @@ impl App {
                 None => return false,
             }
         }
-        if fmt && d.lang.c_like_braces && d.lang.mode == highlight::Mode::Code {
-            let t = crate::document::format_braces(&d.text, d.lang, &unit);
+        if fmt && crate::format::supported(d.lang) {
+            let t = crate::format::format(&d.text, d.lang, &unit, &fopts);
             if t != d.text {
                 d.text = t;
                 d.rev += 1;
@@ -1394,6 +1419,24 @@ impl App {
         }
     }
 
+    /// Delete a portable tool (after the user said yes). The JDK: stop the Java service first.
+    pub fn uninstall_tool(&mut self, id: &'static str) {
+        let Some(t) = crate::tools::def(id) else { return };
+        let crate::tools::Found::Portable(dir) = crate::tools::find(t, &self.settings.str("java.home")) else {
+            self.toast(format!("{} is not in KavIDE's folder - nothing to remove.", t.name), Level::Warn);
+            return;
+        };
+        if self.tools_running() {
+            self.toast("Wait until the installer is done.".to_string(), Level::Warn);
+            return;
+        }
+        if id == "jdk" {
+            self.java.stop();
+            self.jdk_version = None;
+        }
+        self.tools_ui.start_remove(id, dir, &self.ctx);
+    }
+
     pub fn tools_running(&self) -> bool {
         self.tools_term.is_some()
     }
@@ -1419,11 +1462,13 @@ impl App {
             self.toast("The tool installer is already running.".to_string(), Level::Warn);
             return;
         }
-        let script = crate::paths::data().join("get-tools.ps1");
-        if let Err(e) = std::fs::write(&script, include_str!("../assets/get-tools.ps1")) {
-            self.toast(format!("Could not write {}: {e}", script.display()), Level::Error);
-            return;
-        }
+        let script = match crate::tools::write_script() {
+            Ok(p) => p,
+            Err(e) => {
+                self.toast(e, Level::Error);
+                return;
+            }
+        };
         let home = crate::paths::home().to_path_buf();
         let mut args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].iter().map(|s| s.to_string()).collect();
         args.push(script.display().to_string());
@@ -2018,6 +2063,12 @@ impl App {
         }
         let mut watching = false;
         let mut tools_done = false;
+        if let Some((m, err)) = self.updater.poll(&self.settings.str("update.skipVersion")) {
+            self.toast(m, if err { Level::Error } else { Level::Info });
+        }
+        for (m, err) in self.tools_ui.poll() {
+            self.toast(m, if err { Level::Error } else { Level::Info });
+        }
         if let Some(t) = self.tools_term.and_then(|id| self.terminals.iter().find(|t| t.id == id)) {
             crate::tools::parse_log(&t.screen_text(), &mut self.tools_live);
         }
@@ -2039,6 +2090,9 @@ impl App {
                 crate::tools::parse_log(&t.screen_text(), &mut self.tools_live);
             }
             self.tools_ui.refresh();
+            if self.tools_ui.checked {
+                self.tools_ui.start_check(&self.ctx);
+            }
             crate::paths::setup_portable_env(&self.settings.str("java.home"), self.settings.bool("tools.portable"));
             if !self.java.running() && std::env::var("KAV_NOJAVA").is_err() {
                 // a fresh jdk/: start the Java service (it also builds the completion index)
@@ -2161,6 +2215,10 @@ impl App {
             }
             "kav.installTools" => self.install_tools(&[]),
             "kav.openTools" => self.open_tools(),
+            "kav.checkUpdate" => {
+                self.updater.check(ctx, true);
+                self.toast("Looking for a new KavIDE version ...".to_string(), Level::Info);
+            }
             "workbench.action.terminal.togglePosition" => {
                 self.panel_right = !self.panel_right;
                 self.panel_max = false;

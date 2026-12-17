@@ -6,12 +6,14 @@
   Nothing is installed into Windows, PATH and registry stay untouched.
 
   usage:  powershell -ExecutionPolicy Bypass -File get-tools.ps1 [-Root <KavIDE folder>] [-Force] [name ...]
+          powershell -ExecutionPolicy Bypass -File get-tools.ps1 -Check   (installed vs. newest version)
   names:  jdk mingw python node go kotlin ruby php dart lua busybox dotnet rust
-          no names = all that are missing. -Force reinstalls them.
+          no names = all that are missing. -Force reinstalls them (= update).
 #>
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
     [switch]$Force,
+    [switch]$Check,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Names
 )
 $ErrorActionPreference = 'Stop'
@@ -27,9 +29,12 @@ $UA = @{ 'User-Agent' = 'KavIDE-tool-installer' }
 function Get-Json($url) { Invoke-RestMethod -Uri $url -Headers $UA -UseBasicParsing }
 function Get-Text($url) { (Invoke-WebRequest -Uri $url -Headers $UA -UseBasicParsing).Content }
 
+$script:Fetched = @()
 function Get-File($url, $name) {
     $dst = Join-Path $Dl $name
-    if ((Test-Path $dst) -and (Get-Item $dst).Length -gt 0) { return $dst }
+    $script:Fetched += $dst
+    # a download left from a broken run is reused; -Force (update) always gets a fresh one
+    if (-not $Force -and (Test-Path $dst) -and (Get-Item $dst).Length -gt 0) { return $dst }
     Write-Host "  downloading $url"
     $part = "$dst.part"
     $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
@@ -79,6 +84,13 @@ function Invoke-Quiet($exe, [string[]]$argv) {
     $ErrorActionPreference = 'Continue'
     try { & $exe @argv 2>&1 | Out-Null; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $old }
     return $code
+}
+
+# stdout+stderr of a program as one string, without PS 5.1 turning stderr into errors
+function Get-Out($exe, [string[]]$argv) {
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { return ((& $exe @argv 2>&1) | Out-String).Trim() } catch { return '' } finally { $ErrorActionPreference = $old }
 }
 
 function VerKey($v) { ($v -split '\.' | ForEach-Object { '{0:D6}' -f [int]$_ }) -join '.' }
@@ -230,7 +242,74 @@ $Defs.rust = @{ Test = { Test-Path "$Tools\rust\cargo\bin\rustc.exe" }; Run = {
     & "$base\cargo\bin\rustc.exe" --version
 } }
 
+# ---------------------------------------------------------------- versions (for -Check)
+# Ver: what is installed; Latest: what Run would install now (same text as Run returns)
+
+$Defs.jdk.Dir = { Join-Path $Root 'jdk' }
+$Defs.jdk.Ver = { (Get-Content (Join-Path $Root 'jdk\release') | Where-Object { $_ -like 'JAVA_VERSION=*' }) -replace '.*="?([^"]+)"?', '$1' }
+$Defs.jdk.Latest = {
+    $lts = (Get-Json 'https://api.adoptium.net/v3/info/available_releases').most_recent_lts
+    "Temurin " + @(Get-Json "https://api.adoptium.net/v3/assets/latest/$lts/hotspot?architecture=x64&image_type=jdk&os=windows&vendor=eclipse")[0].release_name
+}
+$Defs.mingw.Ver = { Get-Out "$Tools\mingw\bin\gcc.exe" @('-dumpfullversion') }
+$Defs.mingw.Latest = { (Get-GhAsset 'brechtsanders/winlibs_mingw' '^winlibs-x86_64-posix-seh-gcc-[\d.]+-mingw-w64msvcrt-[\d.]+-r\d+\.zip$' $false).name }
+$Defs.python.Ver = { Get-Out "$Tools\python\python.exe" @('--version') }
+$Defs.python.Latest = { 'python ' + ((Get-Json 'https://api.nuget.org/v3-flatcontainer/python/index.json').versions | Where-Object { $_ -match '^\d+\.\d+\.\d+$' } | Sort-Object { VerKey $_ } | Select-Object -Last 1) }
+$Defs.node.Ver = { Get-Out "$Tools\node\node.exe" @('--version') }
+$Defs.node.Latest = { 'node ' + ((Get-Json 'https://nodejs.org/dist/index.json') | Where-Object { $_.lts } | Select-Object -First 1).version }
+$Defs.go.Ver = { Get-Content "$Tools\go\VERSION" -TotalCount 1 }
+$Defs.go.Latest = { ((Get-Json 'https://go.dev/dl/?mode=json') | Where-Object { $_.stable } | Select-Object -First 1).version }
+$Defs.kotlin.Ver = { if (Test-Path "$Tools\kotlin\build.txt") { Get-Content "$Tools\kotlin\build.txt" -TotalCount 1 } }
+$Defs.kotlin.Latest = { (Get-GhAsset 'JetBrains/kotlin' '^kotlin-compiler-[\d.]+\.zip$').name }
+$Defs.ruby.Ver = { Get-Out "$Tools\ruby\bin\ruby.exe" @('--version') }
+$Defs.ruby.Latest = { (Get-GhAsset 'oneclick/rubyinstaller2' '^rubyinstaller-[\d.]+-\d+-x64\.7z$').name }
+$Defs.php.Ver = { (Get-Out "$Tools\php\php.exe" @('-v')) -split "`n" | Select-Object -First 1 }
+$Defs.php.Latest = {
+    $rels = Get-Json 'https://windows.php.net/downloads/releases/releases.json'
+    $best = $rels.PSObject.Properties.Name | Sort-Object { VerKey $_ } | Select-Object -Last 1
+    'php ' + $rels.$best.version
+}
+$Defs.dart.Ver = { Get-Content "$Tools\dart\version" -TotalCount 1 }
+$Defs.dart.Latest = { 'dart ' + (Get-Json 'https://storage.googleapis.com/dart-archive/channels/stable/release/latest/VERSION').version }
+$Defs.lua.Ver = { Get-Out "$Tools\lua\lua.exe" @('-v') }
+$Defs.lua.Latest = {
+    $page = Get-Text 'https://sourceforge.net/projects/luabinaries/files/'
+    'lua ' + ([regex]::Matches($page, '/files/(5\.\d+\.\d+)/') | ForEach-Object { $_.Groups[1].Value } | Sort-Object { VerKey $_ } | Select-Object -Last 1)
+}
+$Defs.dotnet.Ver = { Get-Out "$Tools\dotnet\dotnet.exe" @('--version') }
+$Defs.dotnet.Latest = {
+    foreach ($u in 'https://builds.dotnet.microsoft.com/dotnet/Sdk/LTS/latest.version', 'https://dotnetcli.azureedge.net/dotnet/Sdk/LTS/latest.version') {
+        try { return 'dotnet ' + (((Get-Text $u) -split "`n" | Where-Object { $_.Trim() }) | Select-Object -Last 1).Trim() } catch { }
+    }
+}
+$Defs.rust.Ver = { Get-Out "$Tools\rust\cargo\bin\rustc.exe" @('--version') }
+$Defs.rust.Latest = {
+    $env:RUSTUP_HOME = "$Tools\rust\rustup"; $env:CARGO_HOME = "$Tools\rust\cargo"
+    $o = Get-Out "$Tools\rust\cargo\bin\rustup.exe" @('check')
+    $l = ($o -split "`n" | Where-Object { $_ -match '^stable' } | Select-Object -First 1)
+    if ($l -match '->\s*(\d+\.\d+\.\d+)') { "rustc $($Matches[1])" } elseif ($l -match ':\s*(\d+\.\d+\.\d+)') { "rustc $($Matches[1])" }
+}
+
+function Tool-Dir($n) { if ($n -eq 'jdk') { Join-Path $Root 'jdk' } else { Join-Path $Tools $n } }
+
 # ---------------------------------------------------------------- main
+
+if ($Check) {
+    # one line per installed tool: CHECK <tab> name <tab> installed <tab> newest
+    $names = if ($Names) { $Names } else { @($Defs.Keys) }
+    foreach ($n in $names) {
+        $d = $Defs[$n]
+        if (-not $d -or -not (& $d.Test)) { continue }
+        $mark = Join-Path (Tool-Dir $n) '.kav-version'
+        $have = ''
+        if (Test-Path $mark) { $have = (Get-Content $mark -TotalCount 1) }
+        if (-not $have -and $d.Ver) { try { $have = [string](& $d.Ver) } catch { } }
+        $new = ''
+        if ($d.Latest) { try { $new = [string](& $d.Latest) } catch { } }
+        Write-Output ("CHECK`t{0}`t{1}`t{2}" -f $n, ($have -replace '\s+', ' ').Trim(), ($new -replace '\s+', ' ').Trim())
+    }
+    exit 0
+}
 
 $todo = if ($Names) { $Names | ForEach-Object { $_.ToLower() } } else { @($Defs.Keys) }
 $bad = $todo | Where-Object { -not $Defs.Contains($_) }
@@ -243,7 +322,11 @@ foreach ($n in $todo) {
     if (-not $Force -and (& $d.Test)) { Write-Host ("{0,-8} already there" -f $n) -ForegroundColor DarkGray; continue }
     Write-Host ("{0,-8} installing ..." -f $n)
     try {
+        $script:Fetched = @()
         $v = & $d.Run
+        # remember the version for update checks, drop the downloaded archives
+        try { Set-Content -Encoding UTF8 (Join-Path (Tool-Dir $n) '.kav-version') ([string]$v) } catch { }
+        foreach ($f in $script:Fetched) { Remove-Item -Force -ErrorAction SilentlyContinue $f }
         Write-Host ("{0,-8} OK   {1}" -f $n, $v) -ForegroundColor Green
     } catch {
         $failed++

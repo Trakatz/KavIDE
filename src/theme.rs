@@ -479,6 +479,16 @@ const BUILTIN: &[&str] = &[
     include_str!("../assets/themes/monokai.json"),
     include_str!("../assets/themes/solarized-dark.json"),
     include_str!("../assets/themes/high-contrast.json"),
+    include_str!("../assets/themes/espresso.json"),
+    include_str!("../assets/themes/glacier.json"),
+    include_str!("../assets/themes/deep-sea-coral.json"),
+    include_str!("../assets/themes/forest-cabin.json"),
+    include_str!("../assets/themes/graphite.json"),
+    include_str!("../assets/themes/neon-arcade.json"),
+    include_str!("../assets/themes/terminal-green.json"),
+    include_str!("../assets/themes/sakura.json"),
+    include_str!("../assets/themes/sand-dune.json"),
+    include_str!("../assets/themes/lavender-mist.json"),
 ];
 
 pub fn builtin_source(name: &str) -> Option<&'static str> {

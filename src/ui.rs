@@ -294,6 +294,7 @@ impl eframe::App for App {
         self.modal_ui(ctx, &theme);
         self.new_project_ui(ctx, &theme);
         self.edit_project_ui(ctx, &theme);
+        self.update_ui(ctx, &theme);
         self.toasts_ui(ctx, &theme);
         self.drop_ui(ctx, &theme);
         if self.custom_titlebar && !maximized && !fullscreen {
@@ -558,6 +559,8 @@ impl App {
             self.menu_item(ui, "Open View: Run", "workbench.view.run");
             ui.separator();
             self.menu_item(ui, "Terminal Mode (TUI)", "workbench.action.toggleTuiMode");
+            ui.separator();
+            self.menu_item(ui, "Check for Updates", "kav.checkUpdate");
             ui.menu_button("Appearance", |ui| {
                 self.menu_item(ui, "Full Screen", "workbench.action.toggleFullScreen");
                 self.menu_item(ui, "Primary Side Bar", "workbench.action.toggleSidebarVisibility");
@@ -1653,6 +1656,13 @@ impl App {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
         }
         let mut install: Option<(Vec<String>, bool)> = None;
+        let mut remove: Option<&'static str> = None;
+        // look for updates once per session, when the tab is first shown
+        if !self.tools_ui.checked && !self.tools_ui.checking() && status.iter().any(|f| matches!(f, Found::Portable(_))) {
+            self.tools_ui.start_check(ui.ctx());
+        }
+        let checking = self.tools_ui.checking();
+        let updates = self.tools_ui.updates();
         egui::ScrollArea::vertical().id_salt("tools-page").auto_shrink([false, false]).show(ui, |ui| {
             let w = ui.available_width();
             let cw = (w - 80.0).clamp(420.0, 820.0);
@@ -1684,9 +1694,21 @@ impl App {
                             install = Some((missing.clone(), false));
                         }
                     });
+                    if !updates.is_empty() {
+                        ui.add_enabled_ui(!running, |ui| {
+                            let b = egui::Button::new(RichText::new(format!("{}  Update all ({})", icons::SYNC, updates.len())).color(Color32::BLACK)).fill(warn).min_size(Vec2::new(0.0, 28.0)).corner_radius(CornerRadius::same(3));
+                            if ui.add(b).clicked() {
+                                install = Some((updates.iter().map(|s| s.to_string()).collect(), true));
+                            }
+                        });
+                    }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.add(egui::Button::new(RichText::new(icons::REFRESH).font(icon_font(15.0)).color(dim)).frame(false)).on_hover_text("Check again").clicked() {
+                        if checking {
+                            ui.add(egui::Spinner::new().size(14.0).color(dim));
+                            ui.label(RichText::new("Looking for updates ...").size(12.5).color(dim));
+                        } else if ui.add(egui::Button::new(RichText::new(format!("{}  Check for updates", icons::REFRESH)).size(12.5).color(sys)).frame(false)).on_hover_text("Asks the download sites for the newest versions").clicked() {
                             self.tools_ui.refresh();
+                            self.tools_ui.start_check(ui.ctx());
                         }
                         let all_sel = self.tools_ui.selected.len() == TOOLS.len();
                         if ui.add(egui::Button::new(RichText::new(if all_sel { "Select none" } else { "Select all" }).size(12.5).color(sys)).frame(false)).clicked() {
@@ -1720,11 +1742,21 @@ impl App {
                     }
                     let x = rect.left() + 40.0;
                     ui.painter().text(Pos2::new(x, rect.top() + 16.0), Align2::LEFT_CENTER, t.name, FontId::proportional(14.5), fg);
-                    ui.painter().text(Pos2::new(x, rect.top() + 35.0), Align2::LEFT_CENTER, format!("{}  ·  ~{}", t.what, crate::tools::size_text(t.mb)), FontId::proportional(12.0), dim);
+                    let ver = self.tools_ui.versions.get(t.id).cloned().unwrap_or_default();
+                    let have = if matches!(found, Found::Portable(_)) { ver.have() } else { None };
+                    let sub = match &have {
+                        Some(v) => format!("{}  ·  v{v}", t.what),
+                        None => format!("{}  ·  ~{}", t.what, crate::tools::size_text(t.mb)),
+                    };
+                    ui.painter().text(Pos2::new(x, rect.top() + 35.0), Align2::LEFT_CENTER, sub, FontId::proportional(12.0), dim);
+                    let upd = if matches!(found, Found::Portable(_)) { ver.update() } else { None };
+                    let removing = self.tools_ui.removing.contains(t.id);
                     // status on the right
                     let live = self.tools_live.get(t.id).cloned();
                     let (ic, col, text, tip) = match (&live, found) {
+                        _ if removing => (icons::TRASH, warn, "Removing ...".to_string(), String::new()),
                         (Some(Live::Installing), _) if running => (icons::SYNC, warn, "Installing ...".to_string(), String::new()),
+                        (_, Found::Portable(p)) if upd.is_some() => (icons::CLOUD_DOWNLOAD, warn, format!("Update: v{}", upd.clone().unwrap_or_default()), format!("{}\nInstalled: {}\nNewest: {}", crate::tools::short(p), ver.installed, ver.latest)),
                         (Some(Live::Failed(m)), Found::Missing) => (icons::ERROR, bad, "Failed".to_string(), m.clone()),
                         (_, Found::Portable(p)) => {
                             let v = match &live {
@@ -1739,6 +1771,32 @@ impl App {
                     let rx = rect.right() - 12.0;
                     let tr = ui.painter().text(Pos2::new(rx, rect.center().y), Align2::RIGHT_CENTER, &text, FontId::proportional(12.5), col);
                     ui.painter().text(Pos2::new(tr.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, ic, icon_font(14.0), col);
+                    // small buttons left of the status: update, uninstall (only while hovered, update always)
+                    let mut bx = tr.left() - 30.0;
+                    let row_hovered = resp.hovered() || ui.rect_contains_pointer(rect);
+                    // painted + interact (not ui.put: that would move the rows below)
+                    let btn = |ui: &mut egui::Ui, icon: &str, color: Color32, tip: &str, bx: &mut f32| -> bool {
+                        let r = Rect::from_center_size(Pos2::new(*bx - 12.0, rect.center().y), Vec2::new(26.0, 26.0));
+                        *bx -= 30.0;
+                        let resp = ui.interact(r, ui.id().with(("tool-btn", t.id, icon)), Sense::click());
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, CornerRadius::same(4), Color32::from_white_alpha(14));
+                        }
+                        ui.painter().text(r.center(), Align2::CENTER_CENTER, icon, icon_font(14.0), color);
+                        resp.on_hover_text(tip).clicked()
+                    };
+                    if !removing && !running {
+                        if let Found::Portable(_) = found {
+                            if row_hovered && btn(ui, icons::TRASH, dim, "Uninstall (delete its folder)", &mut bx) {
+                                remove = Some(t.id);
+                            }
+                            if upd.is_some() && btn(ui, icons::CLOUD_DOWNLOAD, warn, "Update now", &mut bx) {
+                                install = Some((vec![t.id.to_string()], true));
+                            }
+                        } else if *found == Found::Missing && row_hovered && btn(ui, icons::CLOUD_DOWNLOAD, sys, "Install", &mut bx) {
+                            install = Some((vec![t.id.to_string()], false));
+                        }
+                    }
                     let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
                     if resp.clicked() {
                         self.tools_ui.toggle(t.id);
@@ -1751,6 +1809,12 @@ impl App {
                         if let Found::Portable(p) | Found::System(p) = found {
                             if ui.button("Show in file explorer").clicked() {
                                 self.reveal_in_os(p);
+                                ui.close_menu();
+                            }
+                        }
+                        if let Found::Portable(_) = found {
+                            if ui.add_enabled(!running && !removing, egui::Button::new("Uninstall ...")).clicked() {
+                                remove = Some(t.id);
                                 ui.close_menu();
                             }
                         }
@@ -1796,6 +1860,44 @@ impl App {
         });
         if let Some((names, force)) = install {
             self.install_from_tab(names, force);
+        }
+        if let Some(id) = remove {
+            self.tools_ui.confirm_remove = Some(id);
+        }
+        // ---- "Uninstall?" question
+        if let Some(id) = self.tools_ui.confirm_remove {
+            let t = crate::tools::def(id).unwrap();
+            let dir = match crate::tools::find(t, &self.settings.str("java.home")) {
+                Found::Portable(p) => p,
+                _ => {
+                    self.tools_ui.confirm_remove = None;
+                    return;
+                }
+            };
+            let mut close = false;
+            let modal = egui::Modal::new(Id::new("tool-uninstall")).show(ui.ctx(), |ui| {
+                ui.set_width(380.0);
+                ui.label(RichText::new(format!("Uninstall {}?", t.name)).size(17.0).color(fg));
+                ui.add_space(6.0);
+                ui.label(RichText::new(format!("This deletes {} (~{}).\nYou can install it again any time in this tab.", crate::tools::short(&dir), crate::tools::size_text(t.mb))).color(dim));
+                if id == "jdk" {
+                    ui.label(RichText::new("Without Java, Java projects can't be built and completion stops.").color(warn));
+                }
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    let b = egui::Button::new(RichText::new(format!("{}  Uninstall", icons::TRASH)).color(Color32::WHITE)).fill(bad).min_size(Vec2::new(0.0, 28.0)).corner_radius(CornerRadius::same(3));
+                    if ui.add(b).clicked() {
+                        self.uninstall_tool(id);
+                        close = true;
+                    }
+                    if secondary_button(ui, theme, "Cancel", 0.0).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if close || modal.should_close() {
+                self.tools_ui.confirm_remove = None;
+            }
         }
     }
 
@@ -2443,6 +2545,113 @@ impl App {
         let sub = if self.explorer.root.is_some() { "drop onto the Explorer to copy into the project" } else { "a folder opens as workspace" };
         painter.text(r.center() + Vec2::new(0.0, 46.0), Align2::CENTER_CENTER, sub, FontId::proportional(13.0), theme.c("descriptionForeground"));
         ctx.request_repaint();
+    }
+
+    /// The update popup: new version / downloading / done / failed.
+    fn update_ui(&mut self, ctx: &egui::Context, theme: &Theme) {
+        use crate::update::State;
+        if !self.updater.popup {
+            return;
+        }
+        let fg = theme.c("foreground");
+        let dim = theme.c("descriptionForeground");
+        let accent = theme.c("textLink.foreground");
+        let state = self.updater.state.clone();
+        let mut close = false;
+        let modal = egui::Modal::new(Id::new("kav-update")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            match &state {
+                State::Available(rel) => {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(icons::CLOUD_DOWNLOAD).font(icon_font(22.0)).color(accent));
+                        ui.label(RichText::new(format!("KavIDE v{} is out", rel.version)).size(18.0).color(fg));
+                    });
+                    ui.label(RichText::new(format!("You have v{}.  Download: {}", crate::update::current(), crate::update::size_text(rel.size))).color(dim));
+                    ui.add_space(8.0);
+                    egui::Frame::new().fill(theme.c("editor.background")).corner_radius(CornerRadius::same(4)).inner_margin(Margin::same(10)).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                            for (l, head) in crate::update::note_lines(&rel.notes) {
+                                if head {
+                                    ui.add_space(4.0);
+                                    ui.label(RichText::new(l).size(14.0).color(fg).family(crate::fonts::bold()));
+                                } else {
+                                    ui.label(RichText::new(l).size(12.5).color(fg));
+                                }
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Your settings, projects and tools stay as they are.").size(12.0).color(dim));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if primary_button(ui, theme, &format!("{}  Update now", icons::CLOUD_DOWNLOAD), 0.0).clicked() {
+                            self.updater.start_install(ctx);
+                        }
+                        if secondary_button(ui, theme, "Later", 0.0).clicked() {
+                            close = true;
+                        }
+                        if ui.add(egui::Button::new(RichText::new("Skip this version").size(12.5).color(dim)).frame(false)).clicked() {
+                            self.settings.set("update.skipVersion", serde_json::json!(rel.version.clone()));
+                            close = true;
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if !rel.page.is_empty() && ui.add(egui::Button::new(RichText::new(icons::LINK_EXTERNAL).font(icon_font(14.0)).color(dim)).frame(false)).on_hover_text("Open the release page").clicked() {
+                                ctx.open_url(egui::OpenUrl::new_tab(rel.page.clone()));
+                            }
+                        });
+                    });
+                }
+                State::Downloading(rel) => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(18.0).color(accent));
+                        ui.label(RichText::new(format!("Downloading KavIDE v{} ...", rel.version)).size(16.0).color(fg));
+                    });
+                    ui.label(RichText::new(format!("{}  -  you can keep working.", crate::update::size_text(rel.size))).color(dim));
+                    ui.add_space(8.0);
+                    if secondary_button(ui, theme, "Hide", 0.0).clicked() {
+                        close = true;
+                    }
+                }
+                State::Ready(v) => {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(icons::PASS).font(icon_font(22.0)).color(Color32::from_rgb(0x89, 0xd1, 0x85)));
+                        ui.label(RichText::new(format!("KavIDE v{v} is installed")).size(18.0).color(fg));
+                    });
+                    ui.label(RichText::new("Restart to use it. Open files and the session come back.").color(dim));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if primary_button(ui, theme, "Restart now", 0.0).clicked() {
+                            self.restart_after_update();
+                            close = true;
+                        }
+                        if secondary_button(ui, theme, "Later", 0.0).clicked() {
+                            close = true;
+                        }
+                    });
+                }
+                State::Failed(e) => {
+                    ui.label(RichText::new("The update did not work").size(18.0).color(fg));
+                    ui.label(RichText::new(e).color(theme.c("errorForeground")));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("KavIDE still works as before. You can also download the zip from the releases page.").color(dim));
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        if primary_button(ui, theme, "OK", 0.0).clicked() {
+                            close = true;
+                        }
+                        if secondary_button(ui, theme, "Releases page", 0.0).clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/releases", crate::update::REPO)));
+                            close = true;
+                        }
+                    });
+                }
+                _ => close = true,
+            }
+        });
+        if close || modal.should_close() {
+            self.updater.popup = false;
+        }
     }
 
     fn toasts_ui(&mut self, ctx: &egui::Context, theme: &Theme) {

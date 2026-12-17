@@ -62,6 +62,8 @@ Portable · No admin rights · Starts in a blink · Midnight Blue by default
 Names: `jdk` `mingw` `python` `node` `go` `kotlin` `ruby` `php` `dart` `lua` `busybox` `dotnet` `rust`.
 Without names everything missing is installed (about 4 GB). Add `-Force` to reinstall.
 
+The Tools tab also shows the installed version, checks for newer ones (**Update all**) and can uninstall a tool (trash icon, or `d` in the terminal mode).
+
 </details>
 
 <details>
@@ -91,6 +93,7 @@ Most actions sit on **Alt + a letter** that fits. `Alt+H` lists them all, `Alt+K
 | `Alt+N` | New file | | `F12` | Go to definition |
 | `Alt+C` | Theme | | `Alt+F` | Focus mode |
 | `Alt+,` | Settings | | `Alt+Shift+M` | Window ⇄ terminal mode |
+| `Shift+Alt+F` | Format document | | | |
 
 The usual editor keys work too: `Ctrl+S`, `Ctrl+Z`, `Ctrl+F`, `Ctrl+/`, `Ctrl+Space` …
 `Ctrl+↑` / `Ctrl+↓` jump 5 lines. In the terminal, `neofetch` shows your PC, KavIDE and its tools.
@@ -107,11 +110,21 @@ Java projects use `src/` (or `src/main/java`) and jars from `lib/`. A single `.j
 `Alt+C` switches the theme. *Preferences → Create Theme From Current* copies the active one to `themes/`: edit the file and see changes right away.
 VS Code theme files can be dropped into `themes/` as they are.
 
-## 🆕 What's new in v0.6.1
+Built in: Midnight Blue (default), Midnight Blue Light, Deep Ocean, Deep Sea Coral, Espresso, Glacier, Forest Cabin, Graphite, Neon Arcade, Terminal Green, Dark Modern, Monokai, Solarized Dark, High Contrast, and the light Sakura, Sand Dune, Lavender Mist and Light Modern.
 
-* **Tools tab:** see which languages are installed, tick the ones you want and install them, with live progress. In the left bar of the window and on the home screen of the terminal mode.
-* `Ctrl+↑` / `Ctrl+↓` jump 5 lines again, in both modes.
-* `neofetch` in the terminal (kavsh, PowerShell and cmd).
+## 🧹 Formatting and updates
+
+`Shift+Alt+F` tidies the current file: indentation, braces, spaces after `if`/`for`, around `=`, `+`, `<` … and after commas, and too many blank lines. It only runs when you press the key.
+How it formats is set in **Settings → Format** (brace style, which spaces, max blank lines). Strings and comments are never touched.
+
+KavIDE checks GitHub for a new version at start. If there is one, a popup shows what's new and asks: **Update now**, **Later** or **Skip this version**. Nothing is installed without your click, and settings, projects and tools stay. Check by hand with *Gear → Check for Updates* (`:update` in the terminal mode). Turn the check off with `update.checkOnStartup`.
+
+## 🆕 What's new in v0.6.2
+
+* **Format on a key press:** `Shift+Alt+F` (window) / `Alt+Shift+F` (terminal mode) formats the file, with your own rules in *Settings → Format*.
+* **Tool updates:** the Tools tab shows each tool's version, finds newer ones and updates them. Tools can be uninstalled there too.
+* **KavIDE updates itself, when you say so:** a popup tells you about a new version, you choose *Update now*, *Later* or *Skip*.
+* **10 new themes:** Espresso, Glacier, Deep Sea Coral, Forest Cabin, Graphite, Neon Arcade, Terminal Green, Sakura, Sand Dune, Lavender Mist. The terminal mode gets Espresso, Glacier, Neon and Sakura.
 
 All versions and their notes: [Releases](https://github.com/Trakatz/KavIDE/releases).
 

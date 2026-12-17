@@ -29,6 +29,8 @@ mod settings_ui;
 mod terminal;
 mod theme;
 mod tools;
+mod format;
+mod update;
 mod neofetch;
 mod ui;
 mod workbench;

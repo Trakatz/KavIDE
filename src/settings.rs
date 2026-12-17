@@ -52,7 +52,7 @@ fn humanize(s: &str) -> String {
     out
 }
 
-pub const CATEGORIES: &[&str] = &["Commonly Used", "Editor", "Workbench", "Window", "Files", "Java", "Run", "Terminal"];
+pub const CATEGORIES: &[&str] = &["Commonly Used", "Editor", "Workbench", "Window", "Files", "Java", "Run", "Terminal", "Format"];
 
 pub struct Settings {
     pub defs: Vec<Def>,
@@ -76,6 +76,7 @@ fn schema() -> Vec<Def> {
     let j = "Java";
     let r = "Run";
     let t = "Terminal";
+    let fm = "Format";
     let mut v = vec![
         def("editor.fontFamily", e, Str, json!("Cascadia Mono, Consolas, Courier New"),
             "Controls the font family. Comma-separated list of installed font names (or paths to .ttf files); the first one found is used."),
@@ -102,7 +103,14 @@ fn schema() -> Vec<Def> {
         def("editor.quickSuggestionsDelay", e, Int { min: 0, max: 2000 }, json!(60), "Delay in ms before suggestions are shown while typing."),
         def("editor.suggest.insertParentheses", e, Bool, json!(true), "Insert parentheses when accepting a method suggestion."),
         def("editor.suggest.maxVisibleSuggestions", e, Int { min: 3, max: 30 }, json!(12), "Maximum number of visible suggestions."),
-        def("editor.formatOnSave", e, Bool, json!(false), "Re-indent C-like files (Java, C, JS ...) when saving."),
+        def("editor.formatOnSave", e, Bool, json!(false), "Also format when saving (normally only Shift+Alt+F formats)."),
+        def("format.braceStyle", fm, Enum(&["sameLine", "nextLine", "keep"]), json!("sameLine"), "Where the { goes: on the same line (Java style), on its own next line (C# style), or leave it as written."),
+        def("format.spaceAfterKeywords", fm, Bool, json!(true), "if(x) -> if (x), also for, while, switch, catch."),
+        def("format.spaceBeforeBraces", fm, Bool, json!(true), "){ -> ) {  and  }else -> } else."),
+        def("format.spaceAfterCommas", fm, Bool, json!(true), "f(a,b) -> f(a, b), also after ; in for loops."),
+        def("format.spaceAroundOperators", fm, Bool, json!(true), "x=a==b -> x = a == b (assignments, comparisons, && ||, lambdas ->)."),
+        def("format.maxBlankLines", fm, Int { min: 0, max: 10 }, json!(1), "At most this many empty lines in a row."),
+        def("format.trimTrailingWhitespace", fm, Bool, json!(true), "Remove spaces at the end of lines."),
         def("editor.scrollBeyondLastLine", e, Bool, json!(true), "Allow scrolling past the last line."),
         def("editor.mouseWheelZoom", e, Bool, json!(true), "Ctrl + mouse wheel zooms: editor font over the editor, terminal font over the terminal, whole UI elsewhere."),
         def("editor.smoothCaret", e, Bool, json!(true), "Animate the cursor when it moves."),
@@ -141,6 +149,8 @@ fn schema() -> Vec<Def> {
         def("workbench.editor.showIcons", w, Bool, json!(true), "Show file icons in editor tabs."),
         def("workbench.tree.indent", w, Int { min: 4, max: 40 }, json!(12), "Tree indentation in pixels."),
         def("workbench.tree.renderIndentGuides", w, Bool, json!(true), "Render indent guides in the explorer tree."),
+        def("update.checkOnStartup", w, Bool, json!(true), "Look for a new KavIDE version at start. A popup asks before anything is downloaded."),
+        def("update.skipVersion", w, Str, json!(""), "A version you chose to skip (\"Skip this version\" in the update popup)."),
         def("workbench.startupEditor", w, Enum(&["welcomePage", "none"]), json!("welcomePage"), "Show the start page (projects, new / open) when Kav starts."),
         def("workbench.panel.defaultLocation", w, Enum(&["bottom"]), json!("bottom"), "Location of the panel (terminal, problems, output)."),
 

@@ -497,6 +497,7 @@ impl App {
                 self.menu_item(ui, "Settings", "workbench.action.openSettings");
                 self.menu_item(ui, "Settings (JSON)", "workbench.action.openSettingsJson");
                 self.menu_item(ui, "Controls (Shortcuts)", "workbench.action.openKeybindingsEditor");
+            self.menu_item(ui, "Tools (Java & languages)", "kav.openTools");
                 self.menu_item(ui, "Keybindings (JSON)", "workbench.action.openGlobalKeybindings");
                 ui.separator();
                 self.menu_item(ui, "Color Theme", "workbench.action.selectTheme");
@@ -653,6 +654,30 @@ impl App {
                         self.search.focus = true;
                     }
                 }
+            }
+        }
+        // Tools: opens its own tab (Java & language tools)
+        {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ACTIVITY_W, 48.0), Sense::click());
+            let active = matches!(self.tabs.get(self.active).map(|t| &t.kind), Some(TabKind::Tools));
+            let pill = Rect::from_center_size(rect.center(), Vec2::splat(36.0));
+            if active {
+                ui.painter().rect_filled(pill, CornerRadius::same(9), border.gamma_multiply(0.16));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(pill, CornerRadius::same(9), Color32::from_white_alpha(8));
+            }
+            let hov = ui.ctx().animate_bool(resp.id, resp.hovered());
+            let col = if active { active_fg } else { crate::workbench::mix(inactive, active_fg, hov) };
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, icons::TOOLS, icon_font(21.0), col);
+            let busy = self.tools_running();
+            let no_java = crate::tools::find(&crate::tools::TOOLS[0], &self.settings.str("java.home")) == crate::tools::Found::Missing;
+            if busy || no_java {
+                let c = Pos2::new(rect.right() - 13.0, rect.bottom() - 14.0);
+                ui.painter().circle_filled(c, 4.5, if busy { Color32::from_rgb(0xe8, 0xc0, 0x5a) } else { theme.c("activityBarBadge.background") });
+            }
+            let tip = if no_java { "Tools - Java is not installed yet" } else { "Tools: Java & language tools" };
+            if resp.on_hover_text(tip).clicked() {
+                self.pending_cmds.push("kav.openTools".into());
             }
         }
         // bottom: focus mode + settings gear
@@ -1250,6 +1275,7 @@ impl App {
         let a = self.active;
         match &self.tabs[a].kind {
             TabKind::Welcome => self.welcome(ui, theme),
+            TabKind::Tools => self.tools_page(ui, theme),
             TabKind::Settings => {
                 let names = self.theme_names();
                 let acts = egui::Frame::new().inner_margin(Margin::symmetric(0, 0)).show(ui, |ui| settings_ui::show(ui, &mut self.settings_ui, &mut self.settings, theme, &names)).inner;
@@ -1607,6 +1633,169 @@ impl App {
         let r = ui.interact(rect, Id::new("empty-editor"), Sense::click());
         if r.double_clicked() {
             self.new_untitled();
+        }
+    }
+
+    // ================================================================ tools tab
+    fn tools_page(&mut self, ui: &mut egui::Ui, theme: &Theme) {
+        use crate::tools::{Found, Live, TOOLS};
+        let fg = theme.c("foreground");
+        let dim = theme.c("descriptionForeground");
+        let ok = Color32::from_rgb(0x89, 0xd1, 0x85);
+        let warn = Color32::from_rgb(0xe8, 0xc0, 0x5a);
+        let bad = theme.c("errorForeground");
+        let sys = theme.c("textLink.foreground");
+        let line = theme.c("welcomePage.tileBorder");
+        let hover_bg = theme.c("list.hoverBackground");
+        let status = self.tools_ui.status(&self.settings.str("java.home"));
+        let running = self.tools_running();
+        if running {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+        }
+        let mut install: Option<(Vec<String>, bool)> = None;
+        egui::ScrollArea::vertical().id_salt("tools-page").auto_shrink([false, false]).show(ui, |ui| {
+            let w = ui.available_width();
+            let cw = (w - 80.0).clamp(420.0, 820.0);
+            let margin = ((w - cw) / 2.0).max(20.0);
+            egui::Frame::new().inner_margin(Margin { left: margin as i8, right: 0, top: 36, bottom: 30 }).show(ui, |ui| {
+                ui.set_width(cw);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(icons::TOOLS).font(icon_font(26.0)).color(ok));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("Tools").size(24.0).color(fg));
+                });
+                ui.label(RichText::new("Java and the other languages, downloaded into KavIDE's own folder (jdk/ and tools/). No admin rights needed, Windows stays untouched - it also works from a USB stick.").color(dim));
+                ui.add_space(10.0);
+                // ---- actions
+                let missing: Vec<String> = TOOLS.iter().zip(&status).filter(|(_, f)| **f == Found::Missing).map(|(t, _)| t.id.to_string()).collect();
+                let sel: Vec<String> = self.tools_ui.selected.iter().map(|s| s.to_string()).collect();
+                let sel_mb: u32 = self.tools_ui.selected.iter().filter_map(|id| crate::tools::def(id)).map(|t| t.mb).sum();
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    ui.add_enabled_ui(!running && !sel.is_empty(), |ui| {
+                        let label = if sel.is_empty() { format!("{}  Install selected", icons::CLOUD_DOWNLOAD) } else { format!("{}  Install selected ({}, ~{})", icons::CLOUD_DOWNLOAD, sel.len(), crate::tools::size_text(sel_mb)) };
+                        if primary_button(ui, theme, &label, 0.0).on_hover_text("Already installed ones are downloaded again (update / repair)").clicked() {
+                            install = Some((sel.clone(), true));
+                        }
+                    });
+                    ui.add_enabled_ui(!running && !missing.is_empty(), |ui| {
+                        if secondary_button(ui, theme, &format!("Install all missing ({})", missing.len()), 0.0).clicked() {
+                            install = Some((missing.clone(), false));
+                        }
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.add(egui::Button::new(RichText::new(icons::REFRESH).font(icon_font(15.0)).color(dim)).frame(false)).on_hover_text("Check again").clicked() {
+                            self.tools_ui.refresh();
+                        }
+                        let all_sel = self.tools_ui.selected.len() == TOOLS.len();
+                        if ui.add(egui::Button::new(RichText::new(if all_sel { "Select none" } else { "Select all" }).size(12.5).color(sys)).frame(false)).clicked() {
+                            if all_sel {
+                                self.tools_ui.selected.clear();
+                            } else {
+                                self.tools_ui.selected = TOOLS.iter().map(|t| t.id).collect();
+                            }
+                        }
+                    });
+                });
+                ui.add_space(12.0);
+                // ---- the list
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, (t, found)) in TOOLS.iter().zip(&status).enumerate() {
+                    let h = 50.0;
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(cw, h), Sense::click());
+                    let checked = self.tools_ui.selected.contains(t.id);
+                    if resp.hovered() || checked {
+                        ui.painter().rect_filled(rect, CornerRadius::same(4), if checked { hover_bg.gamma_multiply(1.4) } else { hover_bg });
+                    }
+                    if i > 0 {
+                        ui.painter().hline(rect.x_range(), rect.top(), egui::Stroke::new(1.0, line.gamma_multiply(0.5)));
+                    }
+                    // checkbox
+                    let cb = Rect::from_center_size(Pos2::new(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
+                    ui.painter().rect_stroke(cb, CornerRadius::same(3), egui::Stroke::new(1.2, if checked { sys } else { dim }), egui::StrokeKind::Inside);
+                    if checked {
+                        ui.painter().rect_filled(cb.shrink(1.0), CornerRadius::same(2), sys);
+                        ui.painter().text(cb.center(), Align2::CENTER_CENTER, icons::CHECK, icon_font(13.0), theme.c("button.foreground"));
+                    }
+                    let x = rect.left() + 40.0;
+                    ui.painter().text(Pos2::new(x, rect.top() + 16.0), Align2::LEFT_CENTER, t.name, FontId::proportional(14.5), fg);
+                    ui.painter().text(Pos2::new(x, rect.top() + 35.0), Align2::LEFT_CENTER, format!("{}  ·  ~{}", t.what, crate::tools::size_text(t.mb)), FontId::proportional(12.0), dim);
+                    // status on the right
+                    let live = self.tools_live.get(t.id).cloned();
+                    let (ic, col, text, tip) = match (&live, found) {
+                        (Some(Live::Installing), _) if running => (icons::SYNC, warn, "Installing ...".to_string(), String::new()),
+                        (Some(Live::Failed(m)), Found::Missing) => (icons::ERROR, bad, "Failed".to_string(), m.clone()),
+                        (_, Found::Portable(p)) => {
+                            let v = match &live {
+                                Some(Live::Done(v)) if !v.is_empty() => format!("Installed  {v}"),
+                                _ => "Installed".to_string(),
+                            };
+                            (icons::PASS, ok, v, crate::tools::short(p))
+                        }
+                        (_, Found::System(p)) => (icons::INFO, sys, "On this PC".to_string(), format!("{}\nNot portable: install it here too so it also works on other PCs.", p.display())),
+                        (_, Found::Missing) => (icons::CIRCLE_FILLED, dim.gamma_multiply(0.6), "Not installed".to_string(), String::new()),
+                    };
+                    let rx = rect.right() - 12.0;
+                    let tr = ui.painter().text(Pos2::new(rx, rect.center().y), Align2::RIGHT_CENTER, &text, FontId::proportional(12.5), col);
+                    ui.painter().text(Pos2::new(tr.left() - 7.0, rect.center().y), Align2::RIGHT_CENTER, ic, icon_font(14.0), col);
+                    let resp = if tip.is_empty() { resp } else { resp.on_hover_text(tip) };
+                    if resp.clicked() {
+                        self.tools_ui.toggle(t.id);
+                    }
+                    resp.context_menu(|ui| {
+                        if ui.add_enabled(!running, egui::Button::new(if *found == Found::Missing { "Install" } else { "Reinstall / update" })).clicked() {
+                            install = Some((vec![t.id.to_string()], *found != Found::Missing));
+                            ui.close_menu();
+                        }
+                        if let Found::Portable(p) | Found::System(p) = found {
+                            if ui.button("Show in file explorer").clicked() {
+                                self.reveal_in_os(p);
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                }
+                ui.spacing_mut().item_spacing.y = 6.0;
+                // ---- installer output
+                let log = self.tools_log(14);
+                if running || !log.is_empty() {
+                    ui.add_space(18.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(if running { "Installing ..." } else { "Installer output" }).size(15.0).color(fg));
+                        if running {
+                            ui.add(egui::Spinner::new().size(14.0).color(warn));
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if ui.add(egui::Button::new(RichText::new(format!("{}  Open in terminal", icons::TERMINAL)).size(12.5).color(sys)).frame(false)).clicked() {
+                                if let Some(i) = self.tools_log_term.and_then(|id| self.terminals.iter().position(|t| t.id == id)) {
+                                    self.active_term = i;
+                                    self.panel_visible = true;
+                                    self.panel_tab = crate::app::PanelTab::Terminal;
+                                }
+                            }
+                        });
+                    });
+                    egui::Frame::new().fill(theme.c("terminal.background")).corner_radius(CornerRadius::same(4)).inner_margin(Margin::same(10)).show(ui, |ui| {
+                        ui.set_width(cw - 20.0);
+                        for l in &log {
+                            let c = if l.contains(" OK ") || l.starts_with("Done") {
+                                ok
+                            } else if l.contains("FAIL") || l.contains("failed") {
+                                bad
+                            } else if l.contains("installing") {
+                                warn
+                            } else {
+                                dim
+                            };
+                            ui.label(RichText::new(l).monospace().size(12.0).color(c));
+                        }
+                    });
+                }
+            });
+        });
+        if let Some((names, force)) = install {
+            self.install_from_tab(names, force);
         }
     }
 
@@ -2312,6 +2501,7 @@ fn tab_icon(t: &Tab) -> (&'static str, Color32) {
         TabKind::Doc(d) => icons::file_icon(&d.title()),
         TabKind::Settings => (icons::SETTINGS_GEAR, Color32::from_rgb(0x9c, 0xdc, 0xfe)),
         TabKind::Welcome => (icons::COFFEE, Color32::from_rgb(0xe8, 0xa1, 0x3c)),
+        TabKind::Tools => (icons::TOOLS, Color32::from_rgb(0x89, 0xd1, 0x85)),
     }
 }
 

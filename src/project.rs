@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 /// How to get a missing compiler: KavIDE's own installer works without admin rights.
-pub const INSTALL_HINT: &str = "Install it without admin rights: Alt+P \u{2192} \"Tools: Install Java & Language Tools\" (TUI: :tools). It goes into KavIDE's tools folder.";
+pub const INSTALL_HINT: &str = "Install it without admin rights in the Tools tab (tools icon in the left bar; TUI: home screen \u{2192} Tools, or :tools). It goes into KavIDE's own folder.";
 
 pub struct Template {
     /// language id (same as the editor's language id where there is one)

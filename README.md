@@ -43,8 +43,8 @@ Portable · No admin rights · Starts in a blink · Midnight Blue by default
 2. **Unzip** it anywhere: `Documents`, the Desktop or a USB stick.
 3. **Start** `KavIDE.exe` (window) or `KavIDE-TUI.exe` (terminal mode).
    If Windows says *"Windows protected your PC"*, click *More info* → *Run anyway*.
-4. **Install Java**: press `Alt+P` → **Tools: Install Java & Language Tools**,
-   or double-click `Install Tools.cmd` in the folder.
+4. **Install Java**: click the 🛠 **Tools** icon in the left bar, tick what you want and press **Install**.
+   It shows what is installed and the download progress. Or double-click `Install Tools.cmd` in the folder.
 
 > [!NOTE]
 > **No admin rights needed.** Java and the languages are downloaded into the KavIDE folder.
@@ -55,7 +55,8 @@ Portable · No admin rights · Starts in a blink · Midnight Blue by default
 
 <br>
 
-* In the terminal mode: `:tools jdk python` (`Ctrl+P` instead of `:` while a file is open)
+* In the window: the **Tools** tab, tick the languages, **Install selected**
+* In the terminal mode: home screen → **Tools** (`i`), `Space` ticks, `Enter` installs. Or `:tools jdk python`
 * Or: `"Install Tools.cmd" jdk python node`
 
 Names: `jdk` `mingw` `python` `node` `go` `kotlin` `ruby` `php` `dart` `lua` `busybox` `dotnet` `rust`.
@@ -92,6 +93,7 @@ Most actions sit on **Alt + a letter** that fits. `Alt+H` lists them all, `Alt+K
 | `Alt+,` | Settings | | `Alt+Shift+M` | Window ⇄ terminal mode |
 
 The usual editor keys work too: `Ctrl+S`, `Ctrl+Z`, `Ctrl+F`, `Ctrl+/`, `Ctrl+Space` …
+`Ctrl+↑` / `Ctrl+↓` jump 5 lines. In the terminal, `neofetch` shows your PC, KavIDE and its tools.
 
 ## 📁 Projects
 
@@ -105,12 +107,11 @@ Java projects use `src/` (or `src/main/java`) and jars from `lib/`. A single `.j
 `Alt+C` switches the theme. *Preferences → Create Theme From Current* copies the active one to `themes/`: edit the file and see changes right away.
 VS Code theme files can be dropped into `themes/` as they are.
 
-## 🆕 What's new in v0.6.0
+## 🆕 What's new in v0.6.1
 
-* **Two programs:** `KavIDE.exe` opens the window, `KavIDE-TUI.exe` the terminal mode.
-* The terminal's buttons (new, clear, kill, maximize, close) are clickable again. Only the free part of its title bar moves it.
-* Run works before the tools are installed: it no longer sends bash keys to PowerShell.
-* New README with screenshots.
+* **Tools tab:** see which languages are installed, tick the ones you want and install them, with live progress. In the left bar of the window and on the home screen of the terminal mode.
+* `Ctrl+↑` / `Ctrl+↓` jump 5 lines again, in both modes.
+* `neofetch` in the terminal (kavsh, PowerShell and cmd).
 
 All versions and their notes: [Releases](https://github.com/Trakatz/KavIDE/releases).
 

@@ -111,6 +111,30 @@ pub fn setup_portable_env(java_home: &str, enabled: bool) {
     }
 }
 
+/// data/bin: small commands for KavIDE's terminals (`neofetch` in PowerShell and cmd),
+/// put in front of PATH of this process so every terminal finds them.
+pub fn setup_command_dir() {
+    let dir = data().join("bin");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let cmd = format!("@echo off\r\n\"{}\" --neofetch %*\r\n", exe.display());
+        let f = dir.join("neofetch.cmd");
+        if std::fs::read_to_string(&f).ok().as_deref() != Some(cmd.as_str()) {
+            let _ = std::fs::write(&f, cmd);
+        }
+    }
+    let old: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    if old.first() == Some(&dir) {
+        return;
+    }
+    let rest = old.into_iter().filter(|p| p != &dir);
+    if let Ok(p) = std::env::join_paths(std::iter::once(dir.clone()).chain(rest)) {
+        std::env::set_var("PATH", p);
+    }
+}
+
 /// For saved state: paths inside the KavIDE folder are stored relative to it, so the
 /// session still works when the folder moves (USB stick with another drive letter).
 pub fn to_portable(p: &Path) -> String {

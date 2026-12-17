@@ -458,6 +458,7 @@ build() { ( eval "$("$KAV_EXE" --plan build "$@")" ); }
 run() { ( eval "$("$KAV_EXE" --plan run "$@")" ); }
 clean() { ( eval "$("$KAV_EXE" --plan clean "$@")" ); }
 open() { cmd.exe /C start "" "${1:-.}"; }
+neofetch() { "$KAV_EXE" --neofetch --shell kavsh "$@" | cat; }
 alias xdg-open=open
 alias explorer='open .'
 help() {
@@ -466,7 +467,8 @@ help() {
   printf '  \033[1mrun\033[0m [args]         build + start the project\n'
   printf '  \033[1mrun\033[0m <file> [args]  start one file (.java .py .c .rs .go .js .ts ...)\n'
   printf '  \033[1mclean\033[0m              delete build/\n'
-  printf '  \033[1mopen\033[0m [path]        open in Windows (folder, html, image ...)\n\n'
+  printf '  \033[1mopen\033[0m [path]        open in Windows (folder, html, image ...)\n'
+  printf '  \033[1mneofetch\033[0m           this PC, KavIDE and its tools at a glance\n\n'
   printf '  ls ll la cd pwd cat less head tail grep find sed awk sort wc\n'
   printf '  cp mv rm mkdir touch tar unzip wget vi which env history clear\n\n'
   printf '  ~ = %s    / = drive root    ↑/↓ history    Tab completes\n' "$HOME"

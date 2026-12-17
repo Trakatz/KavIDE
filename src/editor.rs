@@ -673,21 +673,16 @@ pub fn show(ui: &mut egui::Ui, doc: &mut Document, env: &mut Env) -> Output {
                         continue;
                     }
                     if matches!(key, Key::ArrowUp | Key::ArrowDown) && m.command && !m.alt {
-                        // Ctrl+Up/Down: jump to the next point of interest (start / end of methods, classes);
-                        // with Shift the selection grows. Stays put when there is none.
-                        let pois = crate::tui::poi_lines(&doc.text, doc.lang.id);
-                        let cur_line = doc.text.chars().take(sel.1).filter(|c| *c == '\n').count();
-                        let target = if *key == Key::ArrowDown { pois.iter().copied().find(|p| *p > cur_line) } else { pois.iter().rev().copied().find(|p| *p < cur_line) };
-                        if let Some(t) = target {
-                            let mut i = doc.char_of_line_col(t, 0);
-                            let cs: Vec<char> = doc.text.chars().skip(i).take(400).collect();
-                            i += cs.iter().take_while(|c| **c == ' ' || **c == '\t').count();
-                            let a = if m.shift { sel.0 } else { i };
-                            set_sel(&ctx, id, a, i);
-                            doc.sel = (a, i);
-                            sel = (a, i);
-                            doc.reveal = Some(false);
-                        }
+                        // Ctrl+Up/Down: jump 5 lines, keeping the column; with Shift the selection grows.
+                        let (l, c) = doc.line_col(sel.1);
+                        let lines = doc.text.chars().filter(|c| *c == '\n').count();
+                        let t = if *key == Key::ArrowDown { (l + 5).min(lines) } else { l.saturating_sub(5) };
+                        let i = if t == l { if *key == Key::ArrowDown { doc.text.chars().count() } else { 0 } } else { doc.char_of_line_col(t, c) };
+                        let a = if m.shift { sel.0 } else { i };
+                        set_sel(&ctx, id, a, i);
+                        doc.sel = (a, i);
+                        sel = (a, i);
+                        doc.reveal = Some(false);
                         doc.completion = None;
                         consumed[ei] = true;
                         continue;

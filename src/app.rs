@@ -49,6 +49,7 @@ pub enum TabKind {
     Doc(Box<Document>),
     Settings,
     Welcome,
+    Tools,
 }
 
 pub struct Tab {
@@ -62,6 +63,7 @@ impl Tab {
             TabKind::Doc(d) => d.title(),
             TabKind::Settings => "Settings".into(),
             TabKind::Welcome => "Welcome".into(),
+            TabKind::Tools => "Tools".into(),
         }
     }
     pub fn doc(&self) -> Option<&Document> {
@@ -197,6 +199,11 @@ pub struct App {
     pub run_term: Option<u64>,
     /// Terminal that runs the tool installer (PATH is refreshed when it ends).
     pub tools_term: Option<u64>,
+    /// the installer terminal whose output the Tools tab shows (stays after it ends)
+    pub tools_log_term: Option<u64>,
+    /// per tool: what the installer printed
+    pub tools_live: HashMap<String, crate::tools::Live>,
+    pub tools_ui: crate::tools::ToolsUi,
     /// why the last delete failed (shown by the TUI)
     pub last_error: Option<String>,
     pub toasts: Vec<(String, Level, f64)>,
@@ -304,6 +311,9 @@ impl App {
             last_error: None,
             run_term: None,
             tools_term: None,
+            tools_log_term: None,
+            tools_live: HashMap::new(),
+            tools_ui: Default::default(),
             toasts: Vec::new(),
             modal: None,
             new_project: None,
@@ -1335,7 +1345,10 @@ impl App {
         self.spawn_terminal(sp);
     }
 
-    pub fn spawn_terminal(&mut self, sp: terminal::Spawn) -> Option<u64> {
+    pub fn spawn_terminal(&mut self, mut sp: terminal::Spawn) -> Option<u64> {
+        // for `neofetch`: which shell, which KavIDE mode
+        sp.env.push(("KAV_SHELL".into(), sp.title.clone()));
+        sp.env.push(("KAV_MODE".into(), if self.tui_active() { "tui".into() } else { "gui".into() }));
         let id = self.term_counter;
         self.term_counter += 1;
         let sb = self.settings.int("terminal.integrated.scrollback") as usize;
@@ -1355,9 +1368,57 @@ impl App {
         }
     }
 
+    pub fn open_tools(&mut self) {
+        self.tools_ui.refresh();
+        if let Some(i) = self.tabs.iter().position(|t| matches!(t.kind, TabKind::Tools)) {
+            self.active = i;
+        } else {
+            let id = self.new_id();
+            let at = (self.active + 1).min(self.tabs.len());
+            self.tabs.insert(at, Tab { id, kind: TabKind::Tools });
+            self.active = at;
+        }
+    }
+
+    /// Start the installer from the Tools tab: its output shows in the tab, the terminal panel stays as it was.
+    pub fn install_from_tab(&mut self, names: Vec<String>, force: bool) {
+        let (vis, focus, tab) = (self.panel_visible, self.term_focus, self.active_term);
+        self.install_tools_ex(&names, force);
+        if self.tools_running() {
+            self.tools_ui.selected.clear();
+        }
+        self.panel_visible = vis;
+        self.term_focus = focus;
+        if vis {
+            self.active_term = tab.min(self.terminals.len().saturating_sub(1));
+        }
+    }
+
+    pub fn tools_running(&self) -> bool {
+        self.tools_term.is_some()
+    }
+
+    /// Last lines the installer printed (for the Tools tab).
+    pub fn tools_log(&self, n: usize) -> Vec<String> {
+        let Some(t) = self.tools_log_term.and_then(|id| self.terminals.iter().find(|t| t.id == id)) else { return Vec::new() };
+        let text = t.screen_text();
+        let lines: Vec<String> = text.lines().map(|l| l.trim_end().to_string()).collect();
+        let end = lines.iter().rposition(|l| !l.is_empty()).map(|i| i + 1).unwrap_or(0);
+        lines[end.saturating_sub(n)..end].to_vec()
+    }
+
+    pub fn install_tools(&mut self, names: &[String]) {
+        self.install_tools_ex(names, false);
+    }
+
     /// Download the JDK and the language toolchains into the KavIDE folder (jdk/, tools/).
     /// Plain PowerShell, so it works on locked-down PCs without admin rights, Python or 7-Zip.
-    pub fn install_tools(&mut self, names: &[String]) {
+    /// `names`: none = all missing; `force` reinstalls.
+    pub fn install_tools_ex(&mut self, names: &[String], force: bool) {
+        if self.tools_running() {
+            self.toast("The tool installer is already running.".to_string(), Level::Warn);
+            return;
+        }
         let script = crate::paths::data().join("get-tools.ps1");
         if let Err(e) = std::fs::write(&script, include_str!("../assets/get-tools.ps1")) {
             self.toast(format!("Could not write {}: {e}", script.display()), Level::Error);
@@ -1368,9 +1429,19 @@ impl App {
         args.push(script.display().to_string());
         args.push("-Root".into());
         args.push(home.display().to_string());
+        if force {
+            args.push("-Force".into());
+        }
         args.extend(names.iter().cloned());
+        for n in names {
+            self.tools_live.remove(n);
+        }
+        if names.is_empty() {
+            self.tools_live.clear();
+        }
         let sp = terminal::Spawn { program: "powershell.exe".into(), args, cwd: Some(home), env: Vec::new(), title: "Install tools".into(), icon: icons::TERMINAL };
         self.tools_term = self.spawn_terminal(sp);
+        self.tools_log_term = self.tools_term;
         if let Some(id) = self.tools_term {
             if let Some(t) = self.terminals.iter_mut().find(|t| t.id == id) {
                 t.keep_open_message = true;
@@ -1947,6 +2018,9 @@ impl App {
         }
         let mut watching = false;
         let mut tools_done = false;
+        if let Some(t) = self.tools_term.and_then(|id| self.terminals.iter().find(|t| t.id == id)) {
+            crate::tools::parse_log(&t.screen_text(), &mut self.tools_live);
+        }
         for term in self.terminals.iter_mut() {
             if term.keep_open_message && !term.exit_seen {
                 if term.is_alive() {
@@ -1961,6 +2035,10 @@ impl App {
         if tools_done {
             // new jdk/ and tools/ folders: put them on PATH without a restart
             self.tools_term = None;
+            if let Some(t) = self.tools_log_term.and_then(|id| self.terminals.iter().find(|t| t.id == id)) {
+                crate::tools::parse_log(&t.screen_text(), &mut self.tools_live);
+            }
+            self.tools_ui.refresh();
             crate::paths::setup_portable_env(&self.settings.str("java.home"), self.settings.bool("tools.portable"));
             if !self.java.running() && std::env::var("KAV_NOJAVA").is_err() {
                 // a fresh jdk/: start the Java service (it also builds the completion index)
@@ -2082,6 +2160,7 @@ impl App {
                 self.explorer.outline_collapsed = false;
             }
             "kav.installTools" => self.install_tools(&[]),
+            "kav.openTools" => self.open_tools(),
             "workbench.action.terminal.togglePosition" => {
                 self.panel_right = !self.panel_right;
                 self.panel_max = false;

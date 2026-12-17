@@ -28,6 +28,8 @@ mod selftest;
 mod settings_ui;
 mod terminal;
 mod theme;
+mod tools;
+mod neofetch;
 mod ui;
 mod workbench;
 
@@ -71,6 +73,11 @@ fn main() -> eframe::Result<()> {
         prompt::run(&argv[1..]);
         return Ok(());
     }
+    // `KavIDE.exe --neofetch`: the neofetch command of the terminals
+    if argv.first().map(|a| a == "--neofetch").unwrap_or(false) {
+        neofetch::run(&argv[1..]);
+        return Ok(());
+    }
     // `KavIDE.exe --plan build|run|clean`: what kavsh's build/run/clean execute
     if argv.first().map(|a| a == "--plan").unwrap_or(false) {
         kavcli::run(&argv[1..]);
@@ -93,6 +100,7 @@ fn main() -> eframe::Result<()> {
     }
     let settings = settings::Settings::load();
     paths::setup_portable_env(&settings.str("java.home"), settings.bool("tools.portable"));
+    paths::setup_command_dir();
     let custom = settings.str("window.titleBarStyle") != "native";
     let mut size = egui::vec2(1360.0, 860.0);
     let mut pos: Option<egui::Pos2> = None;

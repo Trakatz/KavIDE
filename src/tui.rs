@@ -395,6 +395,7 @@ pub enum Screen {
     Home,
     Files,
     Edit,
+    Tools,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -524,6 +525,7 @@ pub enum Hit {
     Tab(usize),
     Home(usize),
     HomeProj(usize),
+    Tool(usize),
     File(usize),
     Tree(usize),
     Gui,
@@ -1022,6 +1024,7 @@ impl App {
             match self.tui.screen {
                 Screen::Home => self.home_key(k),
                 Screen::Files => self.files_key(k),
+                Screen::Tools => self.tools_key(k),
                 Screen::Edit => {
                     if self.tui.tree && self.tui.tree_focus {
                         self.tree_key(k);
@@ -1082,6 +1085,7 @@ impl App {
         match self.tui.screen {
             Screen::Home => self.draw_home(&mut g, &th),
             Screen::Files => self.draw_files(&mut g, &th),
+            Screen::Tools => self.draw_tools(&mut g, &th),
             Screen::Edit => self.draw_edit(&mut g, &th, now),
         }
         if self.tui.prompt.is_some() {
@@ -1351,6 +1355,7 @@ impl App {
             v.insert(0, (icons::EDIT, "Back to editor".to_string(), "b", "back"));
         }
         v.push((icons::TERMINAL, "Terminal".to_string(), "t", "term"));
+        v.push((icons::TOOLS, "Tools (Java, languages)".to_string(), "i", "tools"));
         v.push((icons::COLOR_MODE, "Theme".to_string(), "c", "theme"));
         v.push((icons::QUESTION, "Keys / help".to_string(), "h", "help"));
         v.push((icons::EYE, "Switch to GUI".to_string(), "g", "gui"));
@@ -1533,6 +1538,7 @@ impl App {
                 }
             }
             "term" => self.tui_toggle_term(),
+            "tools" => self.tui_open_tools(),
             "theme" => self.open_theme_pick(),
             "help" => self.tui.help = true,
             "gui" => self.tui_switch_to_gui(),
@@ -1726,6 +1732,129 @@ impl App {
         }
         let v = format!("v{} ", env!("CARGO_PKG_VERSION"));
         g.put(cols.saturating_sub(v.len()), rows - 1, &v, th.dim, None, cols);
+    }
+
+    // ------------------------------------------------------------------ tools screen
+
+    fn tui_open_tools(&mut self) {
+        self.tools_ui.refresh();
+        self.tui.screen = Screen::Tools;
+        self.tui.mode = VMode::Normal;
+    }
+
+    fn tools_key(&mut self, k: K) {
+        use crate::tools::{Found, TOOLS};
+        let n = TOOLS.len();
+        let cur = self.tools_ui.cursor.min(n - 1);
+        let running = self.tools_running();
+        match k {
+            K::Up | K::Ch('k') | K::Ch('w') => self.tools_ui.cursor = (cur + n - 1) % n,
+            K::Down | K::Ch('j') | K::Ch('s') => self.tools_ui.cursor = (cur + 1) % n,
+            K::Ch(' ') | K::Ch('x') => {
+                self.tools_ui.toggle(TOOLS[cur].id);
+                self.tools_ui.cursor = (cur + 1).min(n - 1);
+            }
+            K::Ch('a') => {
+                if self.tools_ui.selected.len() == n {
+                    self.tools_ui.selected.clear();
+                } else {
+                    self.tools_ui.selected = TOOLS.iter().map(|t| t.id).collect();
+                }
+            }
+            K::Enter | K::Ch('i') => {
+                if running {
+                    self.tui_msg("The installer is still running", true);
+                } else {
+                    let names: Vec<String> = if self.tools_ui.selected.is_empty() { vec![TOOLS[cur].id.to_string()] } else { self.tools_ui.selected.iter().map(|s| s.to_string()).collect() };
+                    self.install_from_tab(names, true);
+                }
+            }
+            K::Ch('m') => {
+                let status = self.tools_ui.status(&self.settings.str("java.home"));
+                let missing: Vec<String> = TOOLS.iter().zip(&status).filter(|(_, f)| **f == Found::Missing).map(|(t, _)| t.id.to_string()).collect();
+                if running {
+                    self.tui_msg("The installer is still running", true);
+                } else if missing.is_empty() {
+                    self.tui_msg("Nothing missing - everything is installed", false);
+                } else {
+                    self.install_from_tab(missing, false);
+                }
+            }
+            K::Ch('r') => self.tools_ui.refresh(),
+            K::Ch('o') => {
+                if let Found::Portable(p) | Found::System(p) = crate::tools::find(&TOOLS[cur], &self.settings.str("java.home")) {
+                    self.reveal_in_os(&p);
+                }
+            }
+            K::Esc | K::Ch('q') => {
+                self.tui.screen = if self.active_doc().is_some() { Screen::Edit } else { Screen::Home };
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_tools(&mut self, g: &mut Grid, th: &TuiTheme) {
+        use crate::tools::{Found, Live, TOOLS};
+        let (cols, rows) = (g.cols, g.rows);
+        self.draw_topline(g, th, "TOOLS");
+        let status = self.tools_ui.status(&self.settings.str("java.home"));
+        let running = self.tools_running();
+        if running {
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(300));
+        }
+        let w = cols.saturating_sub(4).min(96);
+        let x = cols.saturating_sub(w) / 2;
+        let mut y = 2;
+        g.put(x, y, "Java and the other languages - no admin rights, into KavIDE's own folder", th.dim, None, x + w);
+        y += 2;
+        let cur = self.tools_ui.cursor.min(TOOLS.len() - 1);
+        let spin = ['|', '/', '-', '\\'][((self.ctx.input(|i| i.time) * 6.0) as usize) % 4];
+        for (i, (t, found)) in TOOLS.iter().zip(&status).enumerate() {
+            if y + 1 >= rows {
+                break;
+            }
+            let sel = i == cur;
+            if sel {
+                g.fill(x, y, w, 1, th.sel);
+                g.set(x, y, '▌', th.accent, None);
+            }
+            let checked = self.tools_ui.selected.contains(t.id);
+            g.put(x + 2, y, if checked { "[x]" } else { "[ ]" }, if checked { th.accent } else { th.dim }, None, x + w);
+            g.put(x + 6, y, t.name, th.fg, None, x + w);
+            let info = format!("{}  ~{}", t.what, crate::tools::size_text(t.mb));
+            let live = self.tools_live.get(t.id).cloned();
+            let (txt, col) = match (&live, found) {
+                (Some(Live::Installing), _) if running => (format!("{spin} installing"), th.warn),
+                (Some(Live::Failed(_)), Found::Missing) => ("✗ failed".to_string(), th.err),
+                (_, Found::Portable(_)) => ("✓ installed".to_string(), th.ok),
+                (_, Found::System(_)) => ("● on this PC".to_string(), th.accent2),
+                (_, Found::Missing) => ("· not installed".to_string(), th.dim),
+            };
+            let sx = (x + w).saturating_sub(16);
+            g.put(x + 22, y, &info, th.dim, None, sx.saturating_sub(1));
+            g.put(sx, y, &txt, col, None, x + w);
+            self.tui.hits.push((x, y, w, Hit::Tool(i)));
+            y += 1;
+        }
+        // installer output
+        let log = self.tools_log(rows.saturating_sub(y + 4).min(12));
+        if (running || !log.is_empty()) && y + 4 < rows {
+            y += 1;
+            let h = (log.len() + 2).max(3).min(rows.saturating_sub(y + 1));
+            let title = if running { " Installing ... " } else { " Installer output " };
+            g.frame(x, y, w, h, title, th.border, if running { th.warn } else { th.dim }, th.bg);
+            for (j, l) in log.iter().enumerate().take(h.saturating_sub(2)) {
+                let c = if l.contains(" OK ") || l.starts_with("Done") { th.ok } else if l.contains("FAIL") || l.contains("failed") { th.err } else if l.contains("installing") { th.warn } else { th.dim };
+                g.put(x + 2, y + 1 + j, l, c, None, x + w - 2);
+            }
+        }
+        let sel_n = self.tools_ui.selected.len();
+        let hint = if sel_n > 0 {
+            format!("Space select  ·  Enter install {sel_n} selected  ·  m all missing  ·  a all/none  ·  o show folder  ·  Esc back")
+        } else {
+            "Space select  ·  Enter install this one  ·  m all missing  ·  a all/none  ·  o show folder  ·  Esc back".to_string()
+        };
+        self.draw_hintline(g, th, &hint);
     }
 
     // ------------------------------------------------------------------ files (explorer menu)
@@ -3205,23 +3334,13 @@ impl App {
             ('l', false) => {
                 if insert || shift { (cur + 1).min(n) } else { (cur + 1).min(line_end(&cs, cur)) }
             }
-            ('k', true) | ('j', true) => {
-                // next / previous point of interest: start or end of a class, method, block
-                let text: String = cs.iter().collect();
-                let lang = self.active_doc().map(|d| d.lang.id).unwrap_or("");
-                let pois = poi_lines(&text, lang);
-                let (l, _) = line_col(&cs, cur);
-                let target = if dir == 'j' { pois.iter().copied().find(|p| *p > l) } else { pois.iter().rev().copied().find(|p| *p < l) };
-                match target {
-                    Some(t) => first_non_blank(&cs, idx_of(&cs, t, 0)),
-                    None => cur,
-                }
-            }
-            ('k', false) | ('j', false) => {
+            ('k', _) | ('j', _) => {
+                // Ctrl+Up/Down jumps 5 lines at once
+                let step = if ctrl { 5 } else { 1 };
                 let (l, _) = line_col(&cs, cur);
                 let want = self.tui.want_col.unwrap_or_else(|| disp_col(&cs, cur, tab));
                 self.tui.want_col = Some(want);
-                let nl = if dir == 'k' { l.saturating_sub(1) } else { (l + 1).min(line_count(&cs) - 1) };
+                let nl = if dir == 'k' { l.saturating_sub(step) } else { (l + step).min(line_count(&cs) - 1) };
                 if nl == l {
                     if dir == 'k' { line_start(&cs, cur) } else { line_end(&cs, cur) }
                 } else {
@@ -4344,9 +4463,12 @@ impl App {
             "u" | "undo" => self.undo(false),
             "red" | "redo" => self.undo(true),
             "tools" => {
+                // `:tools` opens the Tools screen, `:tools jdk python` installs right away
                 let names: Vec<String> = arg.split_whitespace().map(str::to_string).collect();
-                self.install_tools(&names);
-                self.tui.screen = Screen::Edit;
+                if !names.is_empty() {
+                    self.install_from_tab(names, false);
+                }
+                self.tui_open_tools();
             }
             "format" | "fmt" => {
                 let es = EditorSettings::from(&self.settings);
@@ -5068,6 +5190,14 @@ impl App {
                     self.home_activate(i);
                 }
             }
+            Some(Hit::Tool(i)) => {
+                self.tools_ui.cursor = i;
+                if clicked {
+                    if let Some(t) = crate::tools::TOOLS.get(i) {
+                        self.tools_ui.toggle(t.id);
+                    }
+                }
+            }
             Some(Hit::HomeProj(i)) => {
                 self.tui.proj_sel = i;
                 self.tui.home_menu = false;
@@ -5231,8 +5361,6 @@ pub fn outline_of(text: &str) -> Vec<OutlineEntry> {
         .collect()
 }
 
-/// Lines worth jumping to with Ctrl+Up/Down: where classes / methods start and end.
-/// Other languages: start and end lines of the outer brace blocks.
 /// Ctrl+Right like VS Code: skip spaces on this line, then to the end of the next word
 /// (a run of letters/digits, or a run of punctuation). At the end of a line: next line.
 pub fn word_right_vsc(cs: &[char], mut i: usize) -> usize {
@@ -5287,43 +5415,6 @@ pub fn word_left_vsc(cs: &[char], mut i: usize) -> usize {
     i
 }
 
-pub fn poi_lines(text: &str, lang: &str) -> Vec<usize> {
-    let cs: Vec<char> = text.chars().collect();
-    let mut v: Vec<usize> = Vec::new();
-    if lang == "java" {
-        for s in crate::java::parse_source(text).symbols {
-            if s.kind == "field" {
-                continue;
-            }
-            v.push(line_of_char(&cs, s.start));
-            v.push(line_of_char(&cs, s.end.saturating_sub(1)));
-        }
-    } else {
-        let mut depth = 0i32;
-        let mut line = 0usize;
-        for c in &cs {
-            match c {
-                '\n' => line += 1,
-                '{' => {
-                    if depth <= 1 {
-                        v.push(line);
-                    }
-                    depth += 1;
-                }
-                '}' => {
-                    depth -= 1;
-                    if depth <= 1 {
-                        v.push(line);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    v.sort_unstable();
-    v.dedup();
-    v
-}
 
 fn match_bracket(cs: &[char], i: usize) -> Option<usize> {
     let c = *cs.get(i)?;
@@ -5393,7 +5484,7 @@ fn draw_help(g: &mut Grid, th: &TuiTheme) {
         ("Alt+Shift+P", "terminal right / bottom (or drag it)"),
         ("Ctrl+A/D  gT gt", "previous / next tab"),
         ("Ctrl+←/→  Shift", "jump words / select"),
-        ("Ctrl+↑/↓", "jump to start/end of methods, classes"),
+        ("Ctrl+↑/↓", "jump 5 lines up / down"),
         ("Ctrl+W", "close tab (→ files when it was the last)"),
         ("Ctrl+E", "files explorer on/off (file stays open)"),
         ("c (files)", "duplicate file: Name-copy / MainCopy.java"),

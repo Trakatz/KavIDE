@@ -195,6 +195,8 @@ pub struct App {
     pub pending_check: Option<(u64, u64, u64, PathBuf)>,
     pub pending_build: Option<(u64, BuildThen, f64)>,
     pub run_term: Option<u64>,
+    /// Terminal that runs the tool installer (PATH is refreshed when it ends).
+    pub tools_term: Option<u64>,
     /// why the last delete failed (shown by the TUI)
     pub last_error: Option<String>,
     pub toasts: Vec<(String, Level, f64)>,
@@ -296,6 +298,7 @@ impl App {
             pending_build: None,
             last_error: None,
             run_term: None,
+            tools_term: None,
             toasts: Vec::new(),
             modal: None,
             new_project: None,
@@ -1347,6 +1350,29 @@ impl App {
         }
     }
 
+    /// Download the JDK and the language toolchains into the KavIDE folder (jdk/, tools/).
+    /// Plain PowerShell, so it works on locked-down PCs without admin rights, Python or 7-Zip.
+    pub fn install_tools(&mut self, names: &[String]) {
+        let script = crate::paths::data().join("get-tools.ps1");
+        if let Err(e) = std::fs::write(&script, include_str!("../assets/get-tools.ps1")) {
+            self.toast(format!("Could not write {}: {e}", script.display()), Level::Error);
+            return;
+        }
+        let home = crate::paths::home().to_path_buf();
+        let mut args: Vec<String> = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"].iter().map(|s| s.to_string()).collect();
+        args.push(script.display().to_string());
+        args.push("-Root".into());
+        args.push(home.display().to_string());
+        args.extend(names.iter().cloned());
+        let sp = terminal::Spawn { program: "powershell.exe".into(), args, cwd: Some(home), env: Vec::new(), title: "Install tools".into(), icon: icons::TERMINAL };
+        self.tools_term = self.spawn_terminal(sp);
+        if let Some(id) = self.tools_term {
+            if let Some(t) = self.terminals.iter_mut().find(|t| t.id == id) {
+                t.keep_open_message = true;
+            }
+        }
+    }
+
     pub fn toggle_terminal(&mut self) {
         if self.panel_visible && self.panel_tab == PanelTab::Terminal {
             if self.term_focus {
@@ -1798,6 +1824,9 @@ impl App {
                 }
                 ServiceEvent::Failed(e) => {
                     self.log(e.clone(), Level::Error);
+                    if e.starts_with("No JDK found") {
+                        self.toast("No Java found. Install it without admin rights: Alt+P \u{2192} \"Tools: Install Java & Language Tools\".".to_string(), Level::Warn);
+                    }
                     if self.jdk_version.is_some() || !e.contains("stopped") {
                         self.status_extra = None;
                     }
@@ -1911,15 +1940,27 @@ impl App {
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
         let mut watching = false;
+        let mut tools_done = false;
         for term in self.terminals.iter_mut() {
-            if term.keep_open_message {
+            if term.keep_open_message && !term.exit_seen {
                 if term.is_alive() {
                     watching = true;
                 } else {
-                    // is_alive() printed the exit message
-                    term.keep_open_message = false;
+                    // is_alive() printed the exit message; the terminal stays so it can be read
+                    term.exit_seen = true;
+                    tools_done |= self.tools_term == Some(term.id);
                 }
             }
+        }
+        if tools_done {
+            // new jdk/ and tools/ folders: put them on PATH without a restart
+            self.tools_term = None;
+            crate::paths::setup_portable_env(&self.settings.str("java.home"), self.settings.bool("tools.portable"));
+            if !self.java.running() && std::env::var("KAV_NOJAVA").is_err() {
+                // a fresh jdk/: start the Java service (it also builds the completion index)
+                self.java.start(&self.settings.str("java.home"), self.ctx.clone());
+            }
+            self.toast("Tools installed - KavIDE uses them right away.".to_string(), Level::Info);
         }
         if watching {
             // a finished child produces no output, so poll for its exit
@@ -2034,6 +2075,7 @@ impl App {
                 self.show_side(SideView::Explorer);
                 self.explorer.outline_collapsed = false;
             }
+            "kav.installTools" => self.install_tools(&[]),
             "workbench.action.terminal.togglePosition" => {
                 self.panel_right = !self.panel_right;
                 self.panel_max = false;

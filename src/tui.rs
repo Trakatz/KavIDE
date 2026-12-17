@@ -4343,6 +4343,11 @@ impl App {
             "set" => self.ex_set(arg),
             "u" | "undo" => self.undo(false),
             "red" | "redo" => self.undo(true),
+            "tools" => {
+                let names: Vec<String> = arg.split_whitespace().map(str::to_string).collect();
+                self.install_tools(&names);
+                self.tui.screen = Screen::Edit;
+            }
             "format" | "fmt" => {
                 let es = EditorSettings::from(&self.settings);
                 let Some(d) = self.active_doc() else { return };

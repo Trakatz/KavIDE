@@ -24,6 +24,8 @@ pub struct Terminal {
     sel: Option<((u16, u16), (u16, u16))>,
     selecting: bool,
     pub keep_open_message: bool,
+    /// The end of a keep-open child was already noticed (exit message printed).
+    pub exit_seen: bool,
     /// folder the shell was started in (a folder can't be deleted while a shell sits in it)
     pub cwd: Option<std::path::PathBuf>,
 }
@@ -133,6 +135,7 @@ impl Terminal {
             sel: None,
             selecting: false,
             keep_open_message: false,
+            exit_seen: false,
         })
     }
 

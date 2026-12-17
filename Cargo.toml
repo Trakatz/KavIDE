@@ -1,6 +1,6 @@
 [package]
 name = "kav-ide"
-version = "0.5.8"
+version = "0.5.9"
 edition = "2021"
 description = "Kav IDE - a lightweight, Java-focused code editor in the style of VSCodium"
 

@@ -80,7 +80,7 @@ impl JavaService {
                     return;
                 }
                 Err(e) => {
-                    let _ = tx.send(ServiceEvent::Failed(format!("No JDK found ({}): {e}", javac.display())));
+                    let _ = tx.send(ServiceEvent::Failed(format!("No JDK found ({}): {e}. {}", javac.display(), crate::project::INSTALL_HINT)));
                     return;
                 }
             }

@@ -6,6 +6,9 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+/// How to get a missing compiler: KavIDE's own installer works without admin rights.
+pub const INSTALL_HINT: &str = "Install it without admin rights: Alt+P \u{2192} \"Tools: Install Java & Language Tools\" (TUI: :tools). It goes into KavIDE's tools folder.";
+
 pub struct Template {
     /// language id (same as the editor's language id where there is one)
     pub id: &'static str,
@@ -44,7 +47,7 @@ const T: Template = Template {
     run: "",
     run_builds: false,
     tool: "",
-    install: "",
+    install: INSTALL_HINT,
     sources: &[],
 };
 
@@ -67,7 +70,7 @@ pub static TEMPLATES: &[Template] = &[
         build: "gcc -std=c17 -Wall -Wextra -g -Iinclude $sources -o \"build\\$name.exe\"",
         run: "\"build\\$name.exe\"",
         tool: "gcc",
-        install: "Install a C compiler, e.g. MinGW-w64: scoop install mingw  (or winget install BrechtSanders.WinLibs.POSIX.UCRT)",
+        install: INSTALL_HINT,
         sources: &["c"],
         ..T
     },
@@ -80,7 +83,7 @@ pub static TEMPLATES: &[Template] = &[
         build: "g++ -std=c++20 -Wall -Wextra -g -Iinclude $sources -o \"build\\$name.exe\"",
         run: "\"build\\$name.exe\"",
         tool: "g++",
-        install: "Install a C++ compiler, e.g. MinGW-w64: scoop install mingw  (or winget install BrechtSanders.WinLibs.POSIX.UCRT)",
+        install: INSTALL_HINT,
         sources: &["cpp", "cc", "cxx"],
         ..T
     },
@@ -98,7 +101,7 @@ pub static TEMPLATES: &[Template] = &[
         run: "dotnet run",
         run_builds: true,
         tool: "dotnet",
-        install: "Install the .NET SDK: winget install Microsoft.DotNet.SDK.8",
+        install: INSTALL_HINT,
         sources: &["cs"],
         ..T
     },
@@ -111,7 +114,7 @@ pub static TEMPLATES: &[Template] = &[
         extra: &[("requirements.txt", "")],
         run: "python src\\main.py",
         tool: "python",
-        install: "Install Python: winget install Python.Python.3.12",
+        install: INSTALL_HINT,
         sources: &["py"],
         ..T
     },
@@ -124,7 +127,7 @@ pub static TEMPLATES: &[Template] = &[
         extra: &[("package.json", "{\n  \"name\": \"$CRATE\",\n  \"version\": \"1.0.0\",\n  \"main\": \"src/main.js\",\n  \"scripts\": { \"start\": \"node src/main.js\" }\n}\n")],
         run: "node src\\main.js",
         tool: "node",
-        install: "Install Node.js: winget install OpenJS.NodeJS.LTS",
+        install: INSTALL_HINT,
         sources: &["js", "mjs"],
         ..T
     },
@@ -141,7 +144,7 @@ pub static TEMPLATES: &[Template] = &[
         build: "tsc -p .",
         run: "node build\\main.js",
         tool: "tsc",
-        install: "Install TypeScript: npm install -g typescript  (KavIDE's portable tools\\node already has it)",
+        install: INSTALL_HINT,
         sources: &["ts"],
         ..T
     },
@@ -156,7 +159,7 @@ pub static TEMPLATES: &[Template] = &[
         run: "cargo run --target-dir build",
         run_builds: true,
         tool: "cargo",
-        install: "Install Rust: winget install Rustlang.Rustup",
+        install: INSTALL_HINT,
         sources: &["rs"],
         ..T
     },
@@ -170,7 +173,7 @@ pub static TEMPLATES: &[Template] = &[
         build: "go build -o \"build\\$name.exe\" ./src",
         run: "\"build\\$name.exe\"",
         tool: "go",
-        install: "Install Go: winget install GoLang.Go",
+        install: INSTALL_HINT,
         sources: &["go"],
         ..T
     },
@@ -183,7 +186,7 @@ pub static TEMPLATES: &[Template] = &[
         build: "kotlinc src -include-runtime -d \"build\\$name.jar\"",
         run: "java -jar \"build\\$name.jar\"",
         tool: "kotlinc",
-        install: "Install the Kotlin compiler: scoop install kotlin  (Java comes with KavIDE)",
+        install: INSTALL_HINT,
         sources: &["kt"],
         ..T
     },
@@ -195,7 +198,7 @@ pub static TEMPLATES: &[Template] = &[
         code: "print(\"Hello from $NAME!\")\n",
         run: "lua src\\main.lua",
         tool: "lua",
-        install: "Install Lua: scoop install lua",
+        install: INSTALL_HINT,
         sources: &["lua"],
         ..T
     },
@@ -207,7 +210,7 @@ pub static TEMPLATES: &[Template] = &[
         code: "puts \"Hello from $NAME!\"\n",
         run: "ruby src\\main.rb",
         tool: "ruby",
-        install: "Install Ruby: winget install RubyInstallerTeam.Ruby.3.3",
+        install: INSTALL_HINT,
         sources: &["rb"],
         ..T
     },
@@ -219,7 +222,7 @@ pub static TEMPLATES: &[Template] = &[
         code: "<?php\n\necho \"Hello from $NAME!\\n\";\n",
         run: "php src\\main.php",
         tool: "php",
-        install: "Install PHP: scoop install php",
+        install: INSTALL_HINT,
         sources: &["php"],
         ..T
     },
@@ -231,7 +234,7 @@ pub static TEMPLATES: &[Template] = &[
         code: "void main() {\n  print('Hello from $NAME!');\n}\n",
         run: "dart run src\\main.dart",
         tool: "dart",
-        install: "Install Dart: winget install Google.DartSDK",
+        install: INSTALL_HINT,
         sources: &["dart"],
         ..T
     },
@@ -264,7 +267,7 @@ pub static TEMPLATES: &[Template] = &[
         code: "#!/usr/bin/env bash\necho \"Hello from $NAME!\"\n",
         run: "bash src/main.sh",
         tool: "bash",
-        install: "KavIDE's portable tools\\busybox has bash; or install Git for Windows: winget install Git.Git",
+        install: INSTALL_HINT,
         sources: &["sh"],
         ..T
     },

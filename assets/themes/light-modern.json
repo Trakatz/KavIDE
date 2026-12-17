@@ -1,0 +1,8 @@
+{
+    "name": "Light Modern",
+    "type": "light",
+    "colors": {
+        "statusBar.background": "#f8f8f8"
+    },
+    "tokens": {}
+}

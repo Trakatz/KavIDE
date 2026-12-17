@@ -1,0 +1,18 @@
+{
+    "name": "Dark Modern",
+    "type": "dark",
+    "colors": {},
+    "tokens": {
+        "keyword": "#569cd6",
+        "type": "#4ec9b0",
+        "function": "#dcdcaa",
+        "string": "#ce9178",
+        "number": "#b5cea8",
+        "comment": "#6a9955",
+        "annotation": "#dcdcaa",
+        "constant": "#569cd6",
+        "property": "#9cdcfe",
+        "variable": "#9cdcfe",
+        "text": "#cccccc"
+    }
+}

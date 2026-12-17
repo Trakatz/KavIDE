@@ -1,0 +1,15 @@
+# build output
+/target/
+
+# big portable parts: downloaded with fetch-tools.py / shipped in releases
+/jdk/
+/tools/
+/dist/
+/versions/
+/KavIDE.exe
+*.zip
+
+# per-user data
+/data/
+/Projects/
+/CLAUDE.md
